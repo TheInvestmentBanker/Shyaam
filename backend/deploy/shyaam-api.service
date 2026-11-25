@@ -1,0 +1,25 @@
+[Unit]
+Description=Shyaam Production REST API
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=shyaam
+Group=shyaam
+WorkingDirectory=/opt/shyaam/backend
+EnvironmentFile=/etc/shyaam/shyaam.env
+ExecStart=/usr/bin/node /opt/shyaam/backend/src/server.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/shyaam/private_uploads
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=shyaam-api
+
+[Install]
+WantedBy=multi-user.target

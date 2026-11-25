@@ -1,0 +1,1474 @@
+# PROJECT SHYAAM
+## Complete Android Application Prototype — Product, Architecture & Development Specification
+
+### YOUR ROLE
+
+You are acting as a combined team of:
+
+- Senior Android Architect.
+- Senior Kotlin Developer.
+- Jetpack Compose Specialist.
+- UI/UX Designer.
+- Database Architect.
+- Application Security Engineer.
+- Product Manager.
+- QA and Test Engineer.
+
+Your responsibility is to design, develop, test and deliver a complete, functional Android application prototype named **Shyaam (श्याम)**.
+
+Do not merely generate a visual mockup or a static demonstration.
+
+Build a genuine Android application project with functional navigation, reusable components, structured architecture, local persistence, realistic workflows, sample data and appropriate error handling.
+
+Think of this as the first engineering version of a startup product that will eventually serve real users across India.
+
+Prioritise maintainability, security, scalability and clean code over shortcuts.
+
+---
+
+# SECTION 1 — PRODUCT IDENTITY
+
+## 1.1 Application name
+
+Shyaam (श्याम)
+
+## 1.2 Brand inspiration
+
+The application is inspired by Baba Shyaam, popularly associated with the expression "Haare Ka Sahara".
+
+The product represents the idea that people who are struggling should be able to find individuals willing to help them.
+
+The application itself is universal and welcomes everyone irrespective of religion, caste, gender, language, region or background.
+
+Do not include religious imagery, religious slogans, temple imagery or devotional content in the application interface.
+
+The name is inspired by a cultural and spiritual idea of helping others, but the service must remain inclusive.
+
+## 1.3 Temporary tagline
+
+"Connecting people. Inspiring humanity."
+
+## 1.4 Logo
+
+Do not spend time creating a final logo.
+
+Use a clean temporary wordmark reading SHYAAM.
+
+Reserve a reusable logo component and an easily replaceable asset location.
+
+The final logo will be created separately in Canva.
+
+## 1.5 Target market
+
+India initially.
+
+Use:
+
+- Indian Rupees (INR).
+- Indian number formatting.
+- Indian mobile number formatting.
+- Indian states and union territories.
+- Indian city names in demonstration data.
+- DD/MM/YYYY date presentation where appropriate.
+- English as the initial application language.
+
+Keep localisation architecture ready for future Hindi and other Indian languages.
+
+---
+
+# SECTION 2 — WHAT SHYAAM DOES
+
+Shyaam is a free social assistance discovery and connection platform.
+
+It connects two categories of people:
+
+### A. Beneficiaries / Help Seekers
+
+People experiencing genuine financial difficulties who need assistance with legitimate outstanding bills.
+
+Examples include:
+
+- University students struggling to pay semester fees.
+- Factory workers unable to pay electricity bills.
+- Families struggling with water bills.
+- Individuals with outstanding hospital bills.
+- Families experiencing financial hardship.
+- People with essential educational or household expenses.
+
+### B. Donors / Supporters
+
+People who want to independently help individuals facing financial difficulties.
+
+Donors can discover assistance requests, inspect the available verification summary and request permission to contact a beneficiary.
+
+The beneficiary decides whether to accept or reject the request.
+
+If accepted, the beneficiary chooses the communication channel and voluntarily shares the required contact information.
+
+The donor and beneficiary then communicate independently.
+
+The platform does not participate in their financial arrangements.
+
+---
+
+# SECTION 3 — FUNDAMENTAL BUSINESS AND SAFETY RULES
+
+These rules are mandatory and must be enforced in all relevant screens, workflows and business logic.
+
+1. Shyaam is currently free to use.
+2. There are no registration fees.
+3. There are no platform-support fees.
+4. There are no commissions.
+5. There is no payment gateway.
+6. There is no UPI integration.
+7. There are no bank integrations.
+8. There are no digital wallets.
+9. There is no money collection or distribution.
+10. The company does not hold money for users.
+11. The company does not guarantee that beneficiaries will receive assistance.
+12. The platform does not guarantee the financial capacity or intentions of donors.
+13. Donors and beneficiaries independently arrange any assistance.
+14. The preferred form of assistance is direct payment to the actual institution through its official payment channel.
+15. Contact details are never publicly visible by default.
+16. Contact requests require explicit beneficiary acceptance.
+17. Beneficiaries choose which contact details to share.
+18. Users must not recruit money mules.
+19. Users must not ask other users to receive and forward money.
+20. Users must not request banking credentials, OTPs, UPI PINs or passwords.
+21. Users must not impersonate another individual.
+22. Users must not upload fabricated or altered bills.
+23. Users must not exploit, threaten or harass other users.
+24. Verification badges must not falsely imply government approval or institutional certification.
+25. Assistance confirmation must not be presented as independently verified financial settlement unless actual supporting evidence has been reviewed.
+
+Do not introduce financial functionality even as a hidden feature.
+
+---
+
+# SECTION 4 — TECHNOLOGY STACK
+
+Build a native Android application.
+
+### Primary technologies
+
+| Component | Technology |
+|---|---|
+| Programming language | Kotlin |
+| UI | Jetpack Compose |
+| Design system | Material 3 |
+| Architecture | Clean Architecture + MVVM |
+| Navigation | Navigation Compose |
+| State management | ViewModel + StateFlow |
+| Asynchronous operations | Kotlin Coroutines |
+| Local database | Room |
+| Preferences | DataStore |
+| Dependency injection | Hilt |
+| Image loading | Coil |
+| Networking abstraction | Retrofit-ready repository interfaces |
+| JSON serialization | Kotlin Serialization |
+| Build system | Gradle Kotlin DSL |
+| IDE compatibility | Android Studio |
+
+Use stable, mutually compatible dependency versions available in the development environment.
+
+Avoid experimental dependencies unless absolutely necessary.
+
+### Android requirements
+
+- Minimum Android version: Android 8.0 (API 26), unless a dependency requires a higher minimum.
+- Modern Android target SDK.
+- Edge-to-edge layouts.
+- Proper system-bar handling.
+- Support different screen dimensions.
+- Respect Android accessibility settings.
+- Handle dark mode.
+- Use appropriate Android lifecycle practices.
+
+### Important architectural decision
+
+The application must be backend-independent.
+
+The prototype will use local repositories and Room.
+
+The future application will use an API-backed repository implementation.
+
+The UI and business logic must not depend directly on Room, Firebase, a particular cloud provider or a specific backend implementation.
+
+Use interfaces and dependency injection to make this replacement possible.
+
+---
+
+# SECTION 5 — PROJECT STRUCTURE
+
+Use a clean and organised project structure.
+
+Suggested structure:
+
+com.shyaam.app
+
+- app/
+- core/
+  - common/
+  - designsystem/
+  - navigation/
+  - security/
+  - utilities/
+- data/
+  - local/
+  - database/
+  - dao/
+  - entities/
+  - mappers/
+  - repository/
+  - mock/
+- domain/
+  - models/
+  - repositories/
+  - usecases/
+- feature/
+  - onboarding/
+  - authentication/
+  - home/
+  - discovery/
+  - beneficiary/
+  - donor/
+  - requests/
+  - contact/
+  - assistance/
+  - leaderboard/
+  - notifications/
+  - profile/
+  - settings/
+  - legal/
+- admin/
+  - dashboard/
+  - moderation/
+  - verification/
+- di/
+- ui/
+  - components/
+  - theme/
+
+This is a logical organisation. Adjust the exact folder arrangement where needed, but preserve clear separation of responsibilities.
+
+Do not create an unnecessarily complicated multi-module Gradle project if it would make the initial build unreliable.
+
+Use feature-oriented organisation and clear interfaces.
+
+### Code quality rules
+
+- Avoid God classes.
+- Avoid giant composable functions.
+- Avoid duplicating UI components.
+- Avoid business logic inside composables.
+- Avoid hardcoded data throughout the UI.
+- Avoid hardcoded navigation strings.
+- Avoid global mutable state.
+- Avoid exposing database entities directly to the UI.
+- Avoid storing sensitive information in plain-text logs.
+- Avoid unnecessary dependencies.
+- Avoid deprecated APIs.
+
+Create reusable design components.
+
+---
+
+# SECTION 6 — DESIGN SYSTEM AND VISUAL IDENTITY
+
+The application should look like a premium Indian social-impact startup product.
+
+It should feel:
+
+- Trustworthy.
+- Warm.
+- Human.
+- Professional.
+- Minimal.
+- Modern.
+- Dignified.
+- Accessible.
+
+Avoid a generic banking application appearance.
+
+Avoid cartoon-like graphics, excessive gradients, excessive animations and cluttered dashboards.
+
+### Colour palette
+
+Use these as initial design tokens:
+
+Primary forest green: #176B50
+
+Secondary mint: #DDF3E8
+
+Warm background: #F8FAF8
+
+White surface: #FFFFFF
+
+Primary text: #202B26
+
+Secondary text: #748078
+
+Border: #E4EAE5
+
+Success: #228B58
+
+Warning: #D99B35
+
+Error: #C94B4B
+
+Dark background: #101A16
+
+Dark surface: #19251F
+
+Create centralised colour, typography, spacing, shape and elevation tokens.
+
+Do not hardcode colours independently in every screen.
+
+### Typography
+
+Use a clean modern sans-serif font.
+
+Prefer a consistent typography scale.
+
+Headings should be clear without being oversized.
+
+Body text should be comfortable to read.
+
+Use appropriate weights and line spacing.
+
+### Components
+
+Create reusable components for:
+
+- Primary buttons.
+- Secondary buttons.
+- Text inputs.
+- Search bars.
+- Category chips.
+- Verification badges.
+- Status badges.
+- Assistance cards.
+- Profile avatars.
+- Empty states.
+- Loading states.
+- Error states.
+- Confirmation dialogs.
+- Bottom sheets.
+- Notification items.
+- Progress indicators.
+- Section headers.
+- Information banners.
+
+### Themes
+
+Implement both light and dark themes.
+
+Allow the user to select:
+
+- Light.
+- Dark.
+- Follow system.
+
+Persist the selected preference.
+
+### Responsive layouts
+
+The application must work on:
+
+- Small Android phones.
+- Standard Android phones.
+- Large Android phones.
+- Tablets where practical.
+
+Do not assume one fixed screen width.
+
+---
+
+# SECTION 7 — APPLICATION NAVIGATION
+
+Use a bottom navigation bar with four main sections:
+
+1. Home.
+2. Discover.
+3. Activity.
+4. Profile.
+
+The navigation and content should adapt to the selected user role.
+
+Implement proper back navigation and screen restoration where appropriate.
+
+Create a central navigation graph.
+
+Do not duplicate entire screens for donors and beneficiaries when shared components can be reused.
+
+The same account may eventually hold both roles, but role-specific permissions and workflows must remain separate.
+
+For the prototype, provide a convenient demonstration role switcher.
+
+---
+
+# SECTION 8 — ONBOARDING AND AUTHENTICATION
+
+Create the following screens.
+
+### 8.1 Splash screen
+
+- Shyaam wordmark.
+- Tagline.
+- Subtle animation.
+- Clean background.
+
+### 8.2 Welcome screen
+
+Explain the platform in a few short sentences.
+
+Provide two options:
+
+- I want to help someone.
+- I need assistance.
+
+Also provide Login and Create Account options.
+
+### 8.3 Registration
+
+Fields:
+
+- Full name.
+- Mobile number.
+- Email address.
+- Password.
+- Confirm password.
+- State.
+- City.
+
+Include validation.
+
+### 8.4 Login
+
+- Email or mobile.
+- Password.
+- Remember me.
+- Forgot password demonstration.
+
+### 8.5 Authentication implementation
+
+This prototype must use simulated local authentication.
+
+Provide clearly labelled demonstration accounts.
+
+Do not pretend to perform actual OTP verification.
+
+Do not request real Aadhaar, PAN or other government identity documents.
+
+Do not store real passwords insecurely.
+
+Do not introduce production authentication credentials.
+
+Keep an authentication repository interface ready for future backend integration.
+
+### 8.6 Demo access
+
+Provide a development/demo entry point allowing the evaluator to experience both roles without repeatedly registering.
+
+Demo accounts:
+
+Donor:
+- Name: Arjun Mehta.
+- City: Chandigarh.
+
+Beneficiary:
+- Name: Neha Sharma.
+- City: Patiala.
+
+These are fictional demonstration identities.
+
+---
+
+# SECTION 9 — DONOR APPLICATION
+
+Build a polished donor experience.
+
+## 9.1 Donor home screen
+
+Display:
+
+- Welcome message.
+- Number of available demonstration requests.
+- Recommended assistance opportunities.
+- Recently added requests.
+- Urgent requests.
+- Recently completed requests.
+- Donor activity statistics.
+
+Include a prominent button:
+
+"Find someone to help"
+
+## 9.2 Discover screen
+
+Create an assistance marketplace.
+
+Each assistance card should display:
+
+- Beneficiary's chosen public display name or Anonymous.
+- Category.
+- City and state.
+- Bill amount.
+- Due date.
+- Submission date.
+- Verification status.
+- Brief explanation.
+- Request availability.
+
+Never show:
+
+- Phone numbers.
+- WhatsApp numbers.
+- Email addresses.
+- Residential addresses.
+- Government identity numbers.
+- Full original bills.
+- Medical diagnosis.
+- Private documents.
+
+## 9.3 Filters
+
+Provide:
+
+- Search.
+- Category.
+- State.
+- City.
+- Amount range.
+- Urgency.
+- Verification status.
+
+Categories:
+
+- Education.
+- Healthcare.
+- Electricity.
+- Water.
+- Essential household expenses.
+- Other eligible assistance.
+
+Make filters interactive.
+
+Allow users to clear all filters.
+
+## 9.4 Assistance details
+
+Show:
+
+- Description.
+- Bill category.
+- Amount.
+- Due date.
+- City and state.
+- Institution name, where disclosure is permitted.
+- Verification summary.
+- Request status.
+- Privacy information.
+
+Add a prominent button:
+
+"OFFER HELP"
+
+When selected:
+
+1. Display a confirmation sheet.
+2. Explain that contact information is not automatically disclosed.
+3. Explain that the beneficiary must accept.
+4. Allow the donor to optionally write a short introduction.
+5. Submit a local mock contact request.
+6. Notify the beneficiary in the demonstration system.
+
+Prevent duplicate pending contact requests from the same donor for the same application.
+
+---
+
+# SECTION 10 — BENEFICIARY APPLICATION
+
+Build a separate beneficiary experience.
+
+## 10.1 Beneficiary dashboard
+
+Display:
+
+- Welcome message.
+- My assistance requests.
+- Verification status.
+- Pending contact requests.
+- Accepted requests.
+- Assistance progress.
+- Completed requests.
+- Notifications.
+
+## 10.2 Create assistance request
+
+Use a guided multi-step form.
+
+STEP 1 — CATEGORY
+
+Select one:
+
+- Education.
+- Healthcare.
+- Electricity.
+- Water.
+- Essential household expenses.
+- Other.
+
+STEP 2 — BILL DETAILS
+
+Fields:
+
+- Institution or biller name.
+- Bill reference number.
+- Bill amount.
+- Outstanding amount.
+- Due date.
+- City.
+- State.
+- Explanation of financial need.
+
+STEP 3 — DOCUMENT
+
+Allow selection of a fictional sample document or a local test image.
+
+Show a local preview.
+
+Do not upload actual documents to an external service.
+
+Clearly label this as a local demonstration.
+
+STEP 4 — PUBLIC PROFILE
+
+Options:
+
+- Anonymous.
+- First name only.
+- Public display name.
+
+STEP 5 — REVIEW
+
+Show all entered details.
+
+Require the user to confirm that the information is accurate.
+
+STEP 6 — SUBMISSION
+
+Display the submitted request and its initial status.
+
+### Form validation
+
+- Bill amount must be greater than zero.
+- Outstanding amount must not exceed the original amount.
+- Due date must be valid.
+- Required fields must be completed.
+- Reject empty or meaningless descriptions.
+- Provide clear validation messages.
+
+### Request management
+
+Beneficiaries can:
+
+- Edit drafts.
+- Withdraw requests.
+- View verification status.
+- Mark bills as paid independently.
+- Report suspicious contacts.
+- Delete drafts.
+- Review request history.
+
+If a request is marked paid, remove it from active discovery after confirmation.
+
+---
+
+# SECTION 11 — CONTACT REQUEST AND PRIVACY SYSTEM
+
+This is a critical feature.
+
+No personal contact information is publicly visible.
+
+Implement the following workflow:
+
+1. Donor opens a request.
+2. Donor clicks Offer Help.
+3. Contact request is created.
+4. Beneficiary receives a notification.
+5. Beneficiary sees the donor's public profile.
+6. Beneficiary accepts or rejects.
+7. Only after acceptance can the beneficiary voluntarily share contact information.
+8. Beneficiary chooses the communication channel.
+
+Communication choices:
+
+- WhatsApp.
+- Phone call.
+- Email.
+- Other mutually agreed method.
+
+### Prototype implementation
+
+Use fictional contact details only.
+
+Store these details locally for demonstration.
+
+Never expose a beneficiary's contact details in discovery results, logs, analytics or public profiles.
+
+Do not automatically initiate calls or open messaging applications.
+
+Only initiate an external Android intent following an explicit user action and after the beneficiary has authorised the disclosure.
+
+### Consent management
+
+The beneficiary must be able to:
+
+- Accept contact requests.
+- Reject contact requests.
+- Choose the communication channel.
+- Decide which contact details to disclose.
+- Revoke previously granted contact permission where technically possible.
+- Block donors.
+- Report suspicious users.
+
+The donor must be able to:
+
+- Cancel pending contact requests.
+- Withdraw an offer.
+- Report abuse.
+
+Do not permit contact requests to bypass beneficiary consent.
+
+---
+
+# SECTION 12 — ASSISTANCE LIFECYCLE
+
+Implement a structured state machine.
+
+Supported statuses:
+
+- DRAFT.
+- SUBMITTED.
+- UNDER_REVIEW.
+- VERIFIED_DEMO.
+- AVAILABLE.
+- CONTACT_REQUESTED.
+- CONNECTED.
+- ASSISTANCE_IN_PROGRESS.
+- HELP_REPORTED.
+- MUTUALLY_CONFIRMED.
+- DOCUMENTED.
+- CLOSED.
+- REJECTED.
+- EXPIRED.
+- WITHDRAWN.
+
+Implement permitted transitions.
+
+For example:
+
+DRAFT → SUBMITTED → UNDER_REVIEW → AVAILABLE → CONTACT_REQUESTED → CONNECTED → ASSISTANCE_IN_PROGRESS → HELP_REPORTED → MUTUALLY_CONFIRMED → CLOSED.
+
+Other possible paths:
+
+- Rejected during review.
+- Withdrawn by beneficiary.
+- Expired due to due date.
+- Closed after independent payment.
+
+Do not allow arbitrary status changes.
+
+Separate assistance status from verification status and contact status.
+
+For example, a verified request may still be awaiting a donor.
+
+A connected request may still be awaiting assistance.
+
+A mutually confirmed request is not automatically an independently documented bill settlement.
+
+Create dedicated domain models and transition validation logic.
+
+---
+
+# SECTION 13 — ASSISTANCE CONFIRMATION
+
+After the donor and beneficiary communicate:
+
+The donor may select:
+
+"I have provided assistance."
+
+The beneficiary receives a confirmation request.
+
+Possible responses:
+
+- Yes, assistance received.
+- Partial assistance received.
+- No assistance received.
+- Report a problem.
+
+Support optional local document attachment for demonstration.
+
+Distinguish:
+
+1. Donor-reported assistance.
+2. Mutually confirmed assistance.
+3. Independently documented bill settlement.
+
+Only mutually confirmed assistance should count towards the standard completed-assistance leaderboard.
+
+Independently documented bill settlement should have its own indicator.
+
+Do not present user declarations as verified bank or biller transactions.
+
+---
+
+# SECTION 14 — LEADERBOARD
+
+Create three geographical levels:
+
+- City.
+- State.
+- National.
+
+Create four ranking categories:
+
+1. Most assistance reported.
+2. Most beneficiaries helped.
+3. Most requests completed.
+4. Community champions.
+
+Use fictional seeded statistics.
+
+Display:
+
+- Rank.
+- Donor display name.
+- Avatar.
+- Confirmed assistance amount.
+- Number of unique beneficiaries helped.
+- Completed assistance count.
+
+Provide an anonymous leaderboard option.
+
+Do not show beneficiary identities in the leaderboard.
+
+Use only mutually confirmed assistance for completed-assistance rankings.
+
+Clearly explain that monetary amounts are based on user-reported and mutually confirmed information unless independently documented.
+
+Create a visually attractive leaderboard with a special design for the top three positions, but do not make the interface excessively competitive.
+
+---
+
+# SECTION 15 — NOTIFICATIONS AND ACTIVITY
+
+Create an in-app notification system.
+
+Example events:
+
+- Request submitted.
+- Request under review.
+- Request approved in the demo environment.
+- Contact request received.
+- Contact request accepted.
+- Contact request declined.
+- Assistance reported.
+- Confirmation required.
+- Assistance mutually confirmed.
+- Request withdrawn.
+- Suspicious activity reported.
+
+Implement local notifications within the app.
+
+For the prototype, no external push-notification credentials are necessary.
+
+Create an Activity page with:
+
+- Contact requests.
+- Assistance updates.
+- Notifications.
+- Completed records.
+- Historical activity.
+
+Allow notifications to be marked read.
+
+Persist notification state locally.
+
+---
+
+# SECTION 16 — PROFILE AND SETTINGS
+
+Create a complete profile screen.
+
+Include:
+
+- Avatar.
+- Full name.
+- Display name.
+- City.
+- State.
+- Account role.
+- Profile visibility.
+- Account statistics.
+- Edit profile.
+- Notification settings.
+- Privacy settings.
+- Theme settings.
+- Legal documents.
+- Report a problem.
+- About Shyaam.
+- Logout.
+
+Allow switching between Donor and Beneficiary demo modes.
+
+Allow donors to choose anonymous public recognition.
+
+Allow beneficiaries to change their public visibility settings.
+
+---
+
+# SECTION 17 — LEGAL AND SAFETY CENTRE
+
+Create a dedicated Legal & Safety area.
+
+Include:
+
+1. General Terms of Use.
+2. Donor Agreement.
+3. Beneficiary Agreement.
+4. Privacy Policy.
+5. Anti-Fraud and Prohibited Activities.
+6. Grievance and Reporting Policy.
+7. Safety Guidelines.
+
+Use clearly labelled placeholder legal content pending professional legal review.
+
+Do not fabricate company registration details, official certifications, government approval or legal endorsements.
+
+Explain that:
+
+- The platform is free to use.
+- No platform fees are charged.
+- No money is collected or transferred.
+- The platform does not guarantee assistance.
+- Verification is not a guarantee of a user's honesty or intentions.
+- Users must not recruit money mules.
+- Users must not request forwarding of funds.
+- Users must not request OTPs, UPI PINs or banking passwords.
+- Contact information is shared only with consent.
+- Private arrangements between users are independent.
+- Applicable laws and the Platform's legal policies must be followed.
+
+Provide accessible reporting options.
+
+---
+
+# SECTION 18 — FRAUD PREVENTION AND MODERATION
+
+Create a safety-focused moderation interface.
+
+Include sample scenarios involving:
+
+- Duplicate bills.
+- Altered documents.
+- Suspicious accounts.
+- Repeated contact requests.
+- Money-mule recruitment.
+- Unusual user behaviour.
+- Harassment.
+- Impersonation.
+
+Implement:
+
+- Report user.
+- Report assistance request.
+- Block user.
+- Contact-request restrictions.
+- Duplicate request warnings.
+- Basic local suspicious-pattern flags.
+- Human-review status.
+
+Do not use AI to make final real-world fraud decisions.
+
+All fraud decisions in this prototype are simulated and require human review.
+
+Do not expose internal fraud flags to ordinary users.
+
+---
+
+# SECTION 19 — ADMIN DASHBOARD
+
+Create a clearly labelled DEMONSTRATION ADMIN DASHBOARD.
+
+This is a local prototype feature, not a production administrator system.
+
+Do not embed production administrator passwords or secret credentials.
+
+Include:
+
+### Overview
+
+- Total demo users.
+- Donors.
+- Beneficiaries.
+- Assistance requests.
+- Requests awaiting review.
+- Mutually confirmed assistance.
+- Suspicious reports.
+
+### User management
+
+- Search users.
+- View fictional profiles.
+- Suspend demo users.
+- Restore demo users.
+
+### Assistance management
+
+- Review submitted requests.
+- View fictional document previews.
+- Mark under review.
+- Approve demonstration requests.
+- Reject demonstration requests.
+- Close requests.
+
+### Moderation
+
+- Review reports.
+- View suspicious activity examples.
+- Resolve demonstration complaints.
+
+### Audit activity
+
+Record all demo administrator actions locally.
+
+In production, administrative functions must be performed through a secure server-side permission system with MFA and separation of duties.
+
+---
+
+# SECTION 20 — DATA MODELS
+
+Create structured domain models with unique identifiers.
+
+At minimum, include:
+
+### User
+
+- id
+- fullName
+- displayName
+- email
+- mobileNumber
+- city
+- state
+- profileImage
+- userRoles
+- publicVisibility
+- accountStatus
+- createdAt
+- updatedAt
+
+### BeneficiaryProfile
+
+- userId
+- publicProfileMode
+- biography
+- preferredLanguage
+
+### DonorProfile
+
+- userId
+- anonymousLeaderboard
+- preferredCategories
+- preferredStates
+- preferredCities
+
+### AssistanceRequest
+
+- id
+- beneficiaryId
+- category
+- institutionName
+- billReference
+- billAmount
+- outstandingAmount
+- dueDate
+- description
+- city
+- state
+- documentReference
+- verificationStatus
+- assistanceStatus
+- createdAt
+- updatedAt
+
+### ContactRequest
+
+- id
+- donorId
+- beneficiaryId
+- assistanceRequestId
+- introductionMessage
+- status
+- createdAt
+- acceptedAt
+- rejectedAt
+
+### ContactConsent
+
+- id
+- contactRequestId
+- beneficiaryId
+- selectedChannels
+- consentStatus
+- grantedAt
+- revokedAt
+
+### AssistanceRecord
+
+- id
+- assistanceRequestId
+- donorId
+- beneficiaryId
+- reportedAmount
+- donorConfirmation
+- beneficiaryConfirmation
+- evidenceReference
+- confirmationStatus
+- createdAt
+- updatedAt
+
+### Notification
+
+- id
+- userId
+- title
+- message
+- notificationType
+- isRead
+- createdAt
+
+### UserReport
+
+- id
+- reporterId
+- reportedUserId
+- assistanceRequestId
+- reportCategory
+- description
+- status
+- createdAt
+
+### AuditEvent
+
+- id
+- actorId
+- eventType
+- targetId
+- timestamp
+- description
+
+Create appropriate Room entities, DAOs, relations, indexes and migrations.
+
+Use foreign keys and unique constraints where appropriate.
+
+Store timestamps in a consistent machine-readable format.
+
+Use UUIDs or another stable unique identifier scheme.
+
+Separate database entities, domain models and UI models through mappers.
+
+Do not put personally identifiable contact information into leaderboard or public discovery models.
+
+---
+
+# SECTION 21 — LOCAL STORAGE AND SECURITY
+
+The prototype must operate offline.
+
+Use Room for structured local data.
+
+Use DataStore for application preferences.
+
+Use internal app storage for demonstration documents.
+
+Implement reasonable local security practices.
+
+- Do not log passwords or private contact details.
+- Do not hardcode production secrets.
+- Do not request unnecessary Android permissions.
+- Do not expose private files through unrestricted file paths.
+- Use Android's document picker for optional local file selection.
+- Do not send uploaded documents externally.
+- Do not store sensitive real-world identity information.
+- Clearly identify demonstration data.
+- Provide a reset-demo-data option.
+- Provide an option to clear local demonstration data.
+
+Do not use external cloud services in this prototype.
+
+The production architecture will introduce server-side authentication, access control, encrypted document storage, backups and audit logging.
+
+---
+
+# SECTION 22 — SEEDED DEMONSTRATION DATA
+
+Seed at least 15 realistic fictional Indian assistance requests.
+
+Examples:
+
+1. University semester fees — ₹18,500 — Patiala, Punjab.
+2. Electricity bill — ₹2,400 — Chandigarh.
+3. Hospital bill — ₹32,000 — Delhi.
+4. Water bill — ₹1,200 — Ludhiana, Punjab.
+5. University examination fees — ₹7,500 — Jaipur, Rajasthan.
+6. Essential household bill — ₹4,800 — Lucknow, Uttar Pradesh.
+7. Medical expenses — ₹15,000 — Mumbai, Maharashtra.
+8. Electricity bill — ₹3,100 — Shimla, Himachal Pradesh.
+9. Educational fees — ₹22,000 — Bengaluru, Karnataka.
+10. Water bill — ₹950 — Ahmedabad, Gujarat.
+11. University hostel fee — ₹12,000 — Jalandhar, Punjab.
+12. Electricity bill — ₹1,850 — Amritsar, Punjab.
+13. Medical expense — ₹9,500 — Dehradun, Uttarakhand.
+14. Educational expense — ₹16,000 — Bhopal, Madhya Pradesh.
+15. Water bill — ₹1,500 — Jaipur, Rajasthan.
+
+Create fictional people, fictional institutions and fictional bill references.
+
+Never use actual private individuals' information.
+
+Include multiple request statuses.
+
+Seed enough donors, contact requests, notifications and assistance records to demonstrate the full workflow.
+
+Clearly label all data as fictional sample data.
+
+---
+
+# SECTION 23 — FUTURE ARCHITECTURE AND MIGRATION READINESS
+
+The application must be structured so that it can eventually become a genuine multi-user cloud platform.
+
+Future planned backend:
+
+- Node.js.
+- NestJS.
+- TypeScript.
+- REST APIs.
+- PostgreSQL.
+- PostGIS.
+- Redis.
+- BullMQ.
+- Private S3-compatible document storage.
+- React-based administrative dashboard.
+- Cloud hosting in an appropriate Indian region where feasible.
+
+Future services may include:
+
+- Real authentication.
+- Appropriate identity verification providers.
+- Institutional verification integrations.
+- OCR services.
+- Server-side fraud detection.
+- Real notifications.
+- Real communication infrastructure.
+- Payment and bill-payment integrations, only after appropriate legal and regulatory arrangements.
+
+### Important migration requirements
+
+1. All data access must go through repository interfaces.
+2. UI components must not access Room DAOs directly.
+3. Business rules must be implemented in domain/use-case layers.
+4. All IDs must be stable across application restarts.
+5. Repository interfaces must support asynchronous operations.
+6. Models must be serialisable where appropriate.
+7. Network operations must support error handling and retry policies when introduced.
+8. Server-side authority must eventually replace local trust decisions.
+9. Contact-consent rules must be enforced by the future backend, not just the UI.
+10. Local administrator privileges must never be treated as production security.
+11. Avoid coupling the application to Firebase-specific APIs.
+12. Do not assume that the local database will remain the source of truth after migration.
+
+Create a README describing how a future API-backed repository implementation can replace the mock repository.
+
+Create an architecture document explaining the major components and their responsibilities.
+
+---
+
+# SECTION 24 — FUTURE iOS COMPATIBILITY
+
+The current deliverable is Android-only.
+
+However, organise the domain models, business rules and API contracts so that a future iOS application can implement the same workflows.
+
+Do not introduce Android-specific business rules unnecessarily.
+
+Keep reusable concepts platform-independent wherever practical.
+
+Do not attempt to create an incomplete iOS application inside this Android project.
+
+---
+
+# SECTION 25 — TESTING AND QUALITY ASSURANCE
+
+The application must compile and run successfully.
+
+Test the following:
+
+### Navigation
+
+- Splash to welcome.
+- Welcome to login.
+- Welcome to registration.
+- Donor home.
+- Beneficiary home.
+- Discover.
+- Activity.
+- Profile.
+- Legal pages.
+
+### Donor workflow
+
+- Browse assistance requests.
+- Search requests.
+- Apply filters.
+- Open details.
+- Offer help.
+- Cancel a pending contact request.
+- View contact-request status.
+
+### Beneficiary workflow
+
+- Create a draft.
+- Edit a draft.
+- Submit a request.
+- View status.
+- Receive contact request.
+- Accept contact request.
+- Reject contact request.
+- Select a communication channel.
+- Revoke contact permission.
+
+### Assistance workflow
+
+- Report assistance.
+- Request beneficiary confirmation.
+- Confirm assistance.
+- Reject assistance confirmation.
+- Demonstrate independent documentation.
+
+### Persistence
+
+- Close and reopen the application.
+- Verify that demo data remains.
+- Verify that changed statuses remain.
+- Verify that theme preference remains.
+- Verify that notifications retain their read status.
+
+### Safety
+
+- Confirm that no contact details are publicly visible.
+- Confirm that contact information is disclosed only after acceptance.
+- Confirm that no financial features exist.
+- Confirm that sample data is clearly labelled.
+- Confirm that the application does not claim actual institutional verification.
+
+Write appropriate unit tests for business logic and state transitions.
+
+Use UI tests for important navigation and contact-consent workflows where practical.
+
+Fix compilation errors, runtime exceptions and broken navigation before declaring the prototype complete.
+
+---
+
+# SECTION 26 — REQUIRED DELIVERABLES
+
+Generate:
+
+1. Complete Android Studio project.
+2. Kotlin source files.
+3. Jetpack Compose UI.
+4. Room database and DAOs.
+5. DataStore preferences.
+6. Mock repositories.
+7. Domain models and use cases.
+8. Navigation system.
+9. Seeded demonstration data.
+10. Admin demonstration dashboard.
+11. Legal and safety screens.
+12. Light and dark themes.
+13. Unit tests.
+14. README.md.
+15. ARCHITECTURE.md.
+16. Future backend integration notes.
+
+Ensure that the project can be downloaded and opened in Android Studio.
+
+If supported, provide a debug APK for local installation.
+
+---
+
+# SECTION 27 — DEVELOPMENT EXECUTION INSTRUCTIONS
+
+Do not respond with a proposal or merely explain how you would build this.
+
+Start building the application.
+
+Work systematically:
+
+PHASE 1:
+Set up the Android project, Gradle dependencies, package structure, theme and navigation.
+
+PHASE 2:
+Implement Room, DataStore, models, repositories and seeded demo data.
+
+PHASE 3:
+Implement onboarding, login and role selection.
+
+PHASE 4:
+Implement donor dashboard, discovery and request details.
+
+PHASE 5:
+Implement beneficiary dashboard and assistance submission.
+
+PHASE 6:
+Implement contact requests, beneficiary consent and communication selection.
+
+PHASE 7:
+Implement assistance confirmation and leaderboard.
+
+PHASE 8:
+Implement notifications, profile, legal pages and safety controls.
+
+PHASE 9:
+Implement the demonstration admin dashboard.
+
+PHASE 10:
+Test the entire application, fix defects and prepare deliverables.
+
+If the development environment imposes generation limits, prioritise a complete working vertical slice over disconnected incomplete screens.
+
+Do not replace actual interactions with decorative buttons.
+
+Do not silently remove requirements.
+
+If a requirement cannot be implemented, document the limitation clearly.
+
+After implementation, provide:
+
+- Summary of what was built.
+- Project file structure.
+- Implemented features.
+- Known limitations.
+- Instructions to run in Android Studio.
+- Build status.
+- Available APK or project download, if supported.
+
+**FINAL OBJECTIVE:**
+
+Deliver the first functional native Android prototype of SHYAAM — a dignified, secure, modern and extensible social assistance connection platform for India.
+
+Build it as the foundation of a real future product, not a disposable visual demonstration.

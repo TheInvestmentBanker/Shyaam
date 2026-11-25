@@ -1,0 +1,46 @@
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.env
+debug.keystore
+
+# Node.js backend
+**/node_modules/
+**/dist/
+**/coverage/
+npm-debug.log*
+
+# Environment secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Android build outputs
+**/build/
+**/.gradle/
+**/.cxx/
+**/.externalNativeBuild/
+
+# Signing keys and private credentials
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+service-account*.json
+
+# Local IDE files
+.vscode/

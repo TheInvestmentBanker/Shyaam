@@ -1,0 +1,6 @@
+{
+  "name": "Shyaam",
+  "description": "Shyaam (श्याम) - Dignified social assistance discovery and connection platform for India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
