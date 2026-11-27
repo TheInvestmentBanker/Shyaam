@@ -24,6 +24,7 @@ import com.example.domain.model.ContactRequestStatus
 import com.example.domain.model.NotificationItem
 import com.example.domain.model.PublicVisibility
 import com.example.domain.model.ReportCategory
+import com.example.domain.model.SharedContactMethods
 import com.example.domain.model.User
 import com.example.domain.model.UserReport
 import com.example.domain.model.UserRole
@@ -91,11 +92,13 @@ fun AssistanceRequestEntity.toDomain(): AssistanceRequest {
         state = state,
         documentReference = documentReference,
         imageCount = imageCount,
+        helperBillVisibility = helperBillVisibility,
         publicVisibility = try { PublicVisibility.valueOf(publicVisibility) } catch (_: Exception) { PublicVisibility.FIRST_NAME_ONLY },
-        moderationStatus = try { com.example.domain.model.ModerationStatus.valueOf(moderationStatus) } catch (_: Exception) { com.example.domain.model.ModerationStatus.PENDING_REVIEW },
+        moderationStatus = com.example.domain.model.ModerationStatus.fromApi(moderationStatus),
         moderationNote = moderationNote,
-        verificationStatus = try { com.example.domain.model.VerificationStatus.valueOf(verificationStatus) } catch (_: Exception) { com.example.domain.model.VerificationStatus.SUBMITTED_DEMO },
-        assistanceStatus = try { AssistanceStatus.valueOf(assistanceStatus) } catch (_: Exception) { AssistanceStatus.AVAILABLE },
+        moderatedAt = moderatedAt,
+        verificationStatus = com.example.domain.model.VerificationStatus.fromApi(verificationStatus),
+        assistanceStatus = AssistanceStatus.fromApi(assistanceStatus),
         urgencyTier = parsedTier,
         urgencyScore = urgencyScore,
         boostUsed = boostUsed,
@@ -124,9 +127,11 @@ fun AssistanceRequest.toEntity(): AssistanceRequestEntity {
         state = state,
         documentReference = documentReference,
         imageCount = imageCount,
+        helperBillVisibility = helperBillVisibility,
         publicVisibility = publicVisibility.name,
         moderationStatus = moderationStatus.name,
         moderationNote = moderationNote,
+        moderatedAt = moderatedAt,
         verificationStatus = verificationStatus.name,
         assistanceStatus = assistanceStatus.name,
         urgencyTier = urgencyTier.name,
@@ -141,6 +146,11 @@ fun AssistanceRequest.toEntity(): AssistanceRequestEntity {
 }
 
 fun ContactRequestEntity.toDomain(): ContactRequest {
+    val available = availableChannelsCsv.split(",")
+        .filter { it.isNotBlank() }
+        .mapNotNull {
+            try { CommunicationChannel.valueOf(it.trim()) } catch (_: Exception) { null }
+        }
     return ContactRequest(
         id = id,
         donorId = donorId,
@@ -152,7 +162,11 @@ fun ContactRequestEntity.toDomain(): ContactRequest {
         status = try { ContactRequestStatus.valueOf(status) } catch (_: Exception) { ContactRequestStatus.PENDING },
         createdAt = createdAt,
         acceptedAt = acceptedAt,
-        rejectedAt = rejectedAt
+        rejectedAt = rejectedAt,
+        institutionName = institutionName,
+        beneficiaryPublicLabel = beneficiaryPublicLabel,
+        category = try { AssistanceCategory.valueOf(category) } catch (_: Exception) { AssistanceCategory.OTHER },
+        availableContactChannels = available
     )
 }
 
@@ -168,7 +182,11 @@ fun ContactRequest.toEntity(): ContactRequestEntity {
         status = status.name,
         createdAt = createdAt,
         acceptedAt = acceptedAt,
-        rejectedAt = rejectedAt
+        rejectedAt = rejectedAt,
+        institutionName = institutionName,
+        beneficiaryPublicLabel = beneficiaryPublicLabel,
+        category = category.name,
+        availableChannelsCsv = availableContactChannels.joinToString(",") { it.name }
     )
 }
 
@@ -178,28 +196,51 @@ fun ContactConsentEntity.toDomain(): ContactConsent {
         .mapNotNull {
             try { CommunicationChannel.valueOf(it.trim()) } catch (_: Exception) { null }
         }
+    val status = try { ConsentStatus.valueOf(consentStatus) } catch (_: Exception) { ConsentStatus.GRANTED }
+    val structured = if (status == ConsentStatus.GRANTED) {
+        SharedContactMethods(
+            whatsappNumber = sharedWhatsappNumber,
+            whatsappUrl = sharedWhatsappUrl,
+            alternativeEmail = sharedEmail,
+            instagramUrl = sharedInstagramUrl,
+            facebookUrl = sharedFacebookUrl
+        ).takeIf { it.hasAnyMethod() }
+    } else {
+        null
+    }
     return ContactConsent(
         id = id,
         contactRequestId = contactRequestId,
         beneficiaryId = beneficiaryId,
         selectedChannels = channels,
-        sharedContactDetail = sharedContactDetail,
-        consentStatus = try { ConsentStatus.valueOf(consentStatus) } catch (_: Exception) { ConsentStatus.GRANTED },
+        sharedContactDetail = if (status == ConsentStatus.GRANTED) sharedContactDetail else "",
+        consentStatus = status,
         grantedAt = grantedAt,
-        revokedAt = revokedAt
+        revokedAt = revokedAt,
+        assistanceRequestId = assistanceRequestId,
+        helperId = helperId,
+        sharedContacts = structured
     )
 }
 
 fun ContactConsent.toEntity(): ContactConsentEntity {
+    val active = consentStatus == ConsentStatus.GRANTED
     return ContactConsentEntity(
         id = id,
         contactRequestId = contactRequestId,
         beneficiaryId = beneficiaryId,
         selectedChannelsCsv = selectedChannels.joinToString(",") { it.name },
-        sharedContactDetail = sharedContactDetail,
+        sharedContactDetail = if (active) sharedContactDetail else "",
         consentStatus = consentStatus.name,
         grantedAt = grantedAt,
-        revokedAt = revokedAt
+        revokedAt = revokedAt,
+        assistanceRequestId = assistanceRequestId,
+        helperId = helperId,
+        sharedWhatsappNumber = if (active) sharedContacts?.whatsappNumber else null,
+        sharedWhatsappUrl = if (active) sharedContacts?.whatsappUrl else null,
+        sharedEmail = if (active) sharedContacts?.alternativeEmail else null,
+        sharedInstagramUrl = if (active) sharedContacts?.instagramUrl else null,
+        sharedFacebookUrl = if (active) sharedContacts?.facebookUrl else null
     )
 }
 
@@ -217,7 +258,9 @@ fun AssistanceRecordEntity.toDomain(): AssistanceRecord {
         isIndependentlyDocumented = isIndependentlyDocumented,
         confirmationStatus = try { ConfirmationStatus.valueOf(confirmationStatus) } catch (_: Exception) { ConfirmationStatus.PENDING_CONFIRMATION },
         createdAt = createdAt,
-        updatedAt = updatedAt
+        updatedAt = updatedAt,
+        institutionName = institutionName,
+        beneficiaryPublicLabel = beneficiaryPublicLabel
     )
 }
 
@@ -235,7 +278,9 @@ fun AssistanceRecord.toEntity(): AssistanceRecordEntity {
         isIndependentlyDocumented = isIndependentlyDocumented,
         confirmationStatus = confirmationStatus.name,
         createdAt = createdAt,
-        updatedAt = updatedAt
+        updatedAt = updatedAt,
+        institutionName = institutionName,
+        beneficiaryPublicLabel = beneficiaryPublicLabel
     )
 }
 
@@ -271,7 +316,7 @@ fun UserReportEntity.toDomain(): UserReport {
         reporterId = reporterId,
         reportedUserId = reportedUserId,
         assistanceRequestId = assistanceRequestId,
-        reportCategory = try { ReportCategory.valueOf(reportCategory) } catch (_: Exception) { ReportCategory.OTHER },
+        reportCategory = ReportCategory.fromApiCategory(reportCategory),
         description = description,
         status = status,
         createdAt = createdAt
@@ -296,10 +341,11 @@ fun AuditEventEntity.toDomain(): AuditEvent {
         id = id,
         actorId = actorId,
         actorName = actorName,
-        eventType = try { AuditEventType.valueOf(eventType) } catch (_: Exception) { AuditEventType.DEMO_DATA_RESET },
+        eventType = AuditEventType.fromApiEventType(eventType),
         targetId = targetId,
         timestamp = timestamp,
-        description = description
+        description = description,
+        rawEventType = eventType
     )
 }
 

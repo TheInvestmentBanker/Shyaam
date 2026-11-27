@@ -532,12 +532,17 @@ fun ProfileScreen(
                 }
             },
             confirmButton = {
+                val isFormValid = fullName.trim().length >= 2 &&
+                    city.trim().length >= 2 &&
+                    state.trim().length >= 2 &&
+                    (displayName.isBlank() || displayName.trim().length >= 2) &&
+                    (mobile.isBlank() || mobile.trim().length >= 7)
                 Button(
                     onClick = {
                         viewModel.updateProfileDetails(fullName, displayName, mobile, city, state)
                         showEditProfileDialog = false
                     },
-                    enabled = !isBusy && fullName.trim().length >= 2 && city.isNotBlank() && state.isNotBlank(),
+                    enabled = !isBusy && isFormValid,
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
                 ) { Text("Save") }
             },

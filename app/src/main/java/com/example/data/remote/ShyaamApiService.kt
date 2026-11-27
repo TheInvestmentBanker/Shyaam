@@ -8,39 +8,46 @@ import retrofit2.http.*
 
 interface ShyaamApiService {
 
+    // --- Health ---
+    @GET("health")
+    suspend fun getHealth(): Response<HealthResponse>
+
+    @GET("v1/health")
+    suspend fun getV1Health(): Response<HealthResponse>
+
     // --- Auth & Account ---
-    @POST("auth/register")
+    @POST("v1/auth/register")
     suspend fun register(@Body body: RegisterBody): Response<AuthSessionResponse>
 
-    @POST("auth/login")
+    @POST("v1/auth/login")
     suspend fun login(@Body body: LoginBody): Response<AuthSessionResponse>
 
-    @POST("auth/refresh")
+    @POST("v1/auth/refresh")
     fun refreshSync(@Body body: RefreshBody): Call<AuthSessionResponse>
 
-    @POST("auth/logout")
+    @POST("v1/auth/logout")
     suspend fun logout(@Body body: LogoutBody): Response<SuccessMessageDto>
 
-    @POST("auth/forgot-password")
+    @POST("v1/auth/forgot-password")
     suspend fun forgotPassword(@Body body: ForgotPasswordBody): Response<SuccessMessageDto>
 
-    @POST("auth/reset-password")
+    @POST("v1/auth/reset-password")
     suspend fun resetPassword(@Body body: ResetPasswordBody): Response<SuccessMessageDto>
 
-    @GET("auth/me")
+    @GET("v1/auth/me")
     suspend fun getMe(): Response<UserResponse>
 
-    @PATCH("auth/me")
+    @PATCH("v1/auth/me")
     suspend fun updateMe(@Body body: UpdateProfileBody): Response<UserResponse>
 
-    @POST("auth/change-password")
+    @POST("v1/auth/change-password")
     suspend fun changePassword(@Body body: ChangePasswordBody): Response<ChangePasswordResponse>
 
-    @DELETE("auth/me")
+    @DELETE("v1/auth/me")
     suspend fun deleteAccount(): Response<SuccessMessageDto>
 
     // --- Assistance Requests ---
-    @GET("requests")
+    @GET("v1/requests")
     suspend fun getRequests(
         @Query("page") page: Int = 1,
         @Query("limit") limit: Int = 25,
@@ -52,99 +59,130 @@ interface ShyaamApiService {
         @Query("mine") mine: Boolean? = null
     ): Response<PaginatedRequestsResponse>
 
-    @POST("requests")
+    @POST("v1/requests")
     suspend fun createRequest(
         @Body body: CreateRequestBody,
         @Header("Idempotency-Key") idempotencyKey: String? = null
     ): Response<SingleRequestResponse>
 
-    @GET("requests/{id}")
+    @GET("v1/requests/{id}")
     suspend fun getRequestById(@Path("id") id: String): Response<SingleRequestResponse>
 
-    @PATCH("requests/{id}")
+    @PATCH("v1/requests/{id}")
     suspend fun updateRequest(
         @Path("id") id: String,
         @Body body: UpdateRequestBody
     ): Response<SingleRequestResponse>
 
-    @POST("requests/{id}/close")
+    @POST("v1/requests/{id}/close")
     suspend fun closeRequest(
         @Path("id") id: String,
         @Body body: CloseRequestBody
     ): Response<SingleRequestResponse>
 
     @Multipart
-    @POST("requests/{id}/images")
+    @POST("v1/requests/{id}/images")
     suspend fun uploadRequestImages(
         @Path("id") id: String,
         @Part images: List<MultipartBody.Part>
     ): Response<DocumentUploadResponse>
 
-    @GET("requests/{id}/images")
+    @GET("v1/requests/{id}/images")
     suspend fun getRequestImages(@Path("id") id: String): Response<ImagesListResponse>
 
-    @GET("requests/{id}/images/{imageId}")
+    @GET("v1/requests/{id}/images/{imageId}")
     suspend fun downloadRequestImage(
         @Path("id") id: String,
-        @Path("imageId") imageId: String
+        @Path("imageId") imageId: String,
+        @Query("variant") variant: String? = null
     ): Response<ResponseBody>
 
+    @DELETE("v1/requests/{id}/images/{imageId}")
+    suspend fun deleteRequestImage(
+        @Path("id") id: String,
+        @Path("imageId") imageId: String
+    ): Response<SuccessMessageDto>
+
+    @GET("v1/requests/{id}/bill-visibility")
+    suspend fun getBillVisibility(@Path("id") id: String): Response<BillVisibilityResponse>
+
+    @PATCH("v1/requests/{id}/bill-visibility")
+    suspend fun updateBillVisibility(
+        @Path("id") id: String,
+        @Body body: UpdateBillVisibilityBody
+    ): Response<BillVisibilityResponse>
+
     @Multipart
-    @POST("requests/{id}/document")
+    @POST("v1/requests/{id}/document")
     suspend fun uploadRequestDocument(
         @Path("id") id: String,
         @Part document: MultipartBody.Part
     ): Response<DocumentUploadResponse>
 
-    @GET("requests/{id}/document")
+    @GET("v1/requests/{id}/document")
     suspend fun downloadRequestDocument(@Path("id") id: String): Response<ResponseBody>
 
-    @GET("requests/{id}/boost-eligibility")
+    @GET("v1/requests/{id}/boost-eligibility")
     suspend fun getBoostEligibility(@Path("id") id: String): Response<BoostEligibilityDto>
 
+    @GET("v1/requests/{id}/contact-preferences")
+    suspend fun getOwnRequestContactPreferences(@Path("id") id: String): Response<PrivateContactPreferencesResponse>
+
+    @GET("v1/requests/{id}/moderation-history")
+    suspend fun getRequestModerationHistory(@Path("id") id: String): Response<ModerationHistoryResponse>
+
     // --- Contact Requests & Consent ---
-    @POST("contacts")
+    @POST("v1/contacts")
     suspend fun createContactRequest(@Body body: CreateContactBody): Response<ContactRequestResponse>
 
-    @GET("contacts/sent")
+    @GET("v1/contacts/sent")
     suspend fun getSentContactRequests(): Response<ContactRequestsListResponse>
 
-    @GET("contacts/received")
+    @GET("v1/contacts/received")
     suspend fun getReceivedContactRequests(): Response<ContactRequestsListResponse>
 
-    @POST("contacts/{id}/accept")
+    @POST("v1/contacts/{id}/accept")
     suspend fun acceptContactRequest(
         @Path("id") id: String,
-        @Body body: AcceptContactBody
+        @Body body: AcceptContactBody = AcceptContactBody()
     ): Response<ContactRequestResponse>
 
-    @POST("contacts/{id}/reject")
+    @POST("v1/contacts/{id}/consent")
+    suspend fun grantContactConsent(
+        @Path("id") id: String,
+        @Body body: GrantConsentBody
+    ): Response<ContactRequestResponse>
+
+    @POST("v1/contacts/{id}/reject")
     suspend fun rejectContactRequest(@Path("id") id: String): Response<ContactRequestResponse>
 
-    @POST("contacts/{id}/cancel")
+    @POST("v1/contacts/{id}/cancel")
     suspend fun cancelContactRequest(@Path("id") id: String): Response<SuccessMessageDto>
 
-    @POST("contacts/{id}/revoke-consent")
+    @POST("v1/contacts/{id}/revoke-consent")
     suspend fun revokeConsent(@Path("id") id: String): Response<ContactRequestResponse>
 
-    @GET("contacts/{id}/consent")
+    @GET("v1/contacts/{id}/consent")
     suspend fun getConsentForContact(@Path("id") id: String): Response<ContactRequestResponse>
 
+    @GET("v1/contacts/{id}/shared-contact")
+    suspend fun getAuthorizedSharedContact(@Path("id") id: String): Response<SharedContactAccessResponse>
+
     // --- Assistance Records & Mutual Confirmation ---
-    @GET("assistance")
+    @GET("v1/assistance")
     suspend fun getAssistanceRecords(): Response<AssistanceRecordsListResponse>
 
-    @POST("assistance/report")
+    @POST("v1/assistance/report")
     suspend fun reportAssistance(@Body body: ReportAssistanceBody): Response<AssistanceRecordResponse>
 
-    @POST("assistance/{id}/respond")
+    @POST("v1/assistance/{id}/respond")
     suspend fun respondToAssistance(
         @Path("id") id: String,
         @Body body: RespondAssistanceBody
     ): Response<AssistanceRecordResponse>
 
     // --- Leaderboard, Hall of Fame, Achievements ---
-    @GET("leaderboard")
+    @GET("v1/leaderboard")
     suspend fun getLeaderboard(
         @Query("scope") scope: String = "NATIONAL",
         @Query("category") category: String = "COMMUNITY_CHAMPIONS",
@@ -155,75 +193,83 @@ interface ShyaamApiService {
         @Query("limit") limit: Int = 30
     ): Response<LeaderboardResponse>
 
-    @GET("leaderboard/hall-of-fame")
+    @GET("v1/leaderboard/hall-of-fame")
     suspend fun getHallOfFame(
         @Query("state") state: String? = null,
         @Query("city") city: String? = null
     ): Response<HallOfFameResponse>
 
-    @GET("leaderboard/achievements/me")
+    @GET("v1/leaderboard/achievements/me")
     suspend fun getMyAchievements(): Response<MyAchievementsResponse>
 
     // --- Notifications ---
-    @GET("notifications")
+    @GET("v1/notifications")
     suspend fun getNotifications(): Response<NotificationsListResponse>
 
-    @GET("notifications/unread-count")
+    @GET("v1/notifications/unread-count")
     suspend fun getUnreadCount(): Response<UnreadCountResponse>
 
-    @POST("notifications/{id}/read")
+    @POST("v1/notifications/{id}/read")
     suspend fun markNotificationRead(@Path("id") id: String): Response<SuccessMessageDto>
 
-    @POST("notifications/read-all")
+    @POST("v1/notifications/read-all")
     suspend fun markAllNotificationsRead(): Response<SuccessMessageDto>
 
-    @POST("notifications/fcm-token")
+    @POST("v1/notifications/fcm-token")
     suspend fun registerFcmToken(@Body body: FcmTokenBody): Response<SuccessMessageDto>
 
     // --- Ads Remote Config ---
-    @GET("ads/config")
+    @GET("v1/ads/config")
     suspend fun getAdsConfig(): Response<RemoteAdConfigResponse>
 
     // --- Safety Reports ---
-    @POST("reports")
-    suspend fun submitReport(@Body body: CreateReportBody): Response<SuccessMessageDto>
+    @POST("v1/reports")
+    suspend fun submitReport(@Body body: CreateReportBody): Response<CreateReportResponse>
 
     // --- Admin (Strictly server-enforced is_admin === true) ---
-    @GET("admin/overview")
+    @GET("v1/admin/overview")
     suspend fun getAdminOverview(): Response<AdminOverviewResponse>
 
-    @GET("admin/users")
+    @GET("v1/admin/users")
     suspend fun getAdminUsers(): Response<UsersListResponse>
 
-    @POST("admin/users/{id}/status")
+    @POST("v1/admin/users/{id}/status")
     suspend fun adminUpdateUserStatus(
         @Path("id") userId: String,
         @Body body: AdminUserStatusBody
     ): Response<SuccessMessageDto>
 
-    @GET("admin/requests")
+    @GET("v1/admin/requests")
     suspend fun getAdminRequests(
         @Query("moderationStatus") moderationStatus: String? = null
-    ): Response<PaginatedRequestsResponse>
+    ): Response<AdminRequestsListResponse>
 
-    @POST("admin/requests/{id}/moderate")
+    @GET("v1/admin/requests/{id}/moderation-history")
+    suspend fun getAdminRequestModerationHistory(
+        @Path("id") requestId: String
+    ): Response<ModerationHistoryResponse>
+
+    @POST("v1/admin/requests/{id}/moderate")
     suspend fun adminModerateRequest(
         @Path("id") requestId: String,
         @Body body: AdminModerateRequestBody
     ): Response<SuccessMessageDto>
 
-    @GET("admin/reports")
+    @GET("v1/admin/reports")
     suspend fun getAdminReports(): Response<AdminReportsListResponse>
 
-    @POST("admin/reports/{id}/status")
+    @POST("v1/admin/reports/{id}/status")
     suspend fun adminUpdateReportStatus(
         @Path("id") reportId: String,
         @Body body: AdminReportStatusBody
     ): Response<SuccessMessageDto>
 
-    @GET("admin/audit-logs")
+    @GET("v1/admin/audit-logs")
     suspend fun getAdminAuditLogs(): Response<AdminAuditLogsResponse>
 
-    @PATCH("admin/ads-config")
+    @GET("v1/admin/ads-config")
+    suspend fun getAdminAdsConfig(): Response<RemoteAdConfigResponse>
+
+    @PATCH("v1/admin/ads-config")
     suspend fun adminUpdateAdsConfig(@Body body: AdminAdsConfigPatchBody): Response<RemoteAdConfigResponse>
 }

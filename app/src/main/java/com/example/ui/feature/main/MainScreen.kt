@@ -59,11 +59,26 @@ fun MainScreen(
 
     val currentUser by mainViewModel.currentUser.collectAsState()
     val unreadCount by mainViewModel.unreadNotificationsCount.collectAsState()
+    val sessionNotice by mainViewModel.sessionNotice.collectAsState()
     val approvedRequests by discoverViewModel.approvedRequests.collectAsState()
     val isDiscoverLoading by discoverViewModel.isLoading.collectAsState()
     val discoverError by discoverViewModel.errorMessage.collectAsState()
     val contactRequests by activityViewModel.receivedContactRequests.collectAsState()
     val hallOfFame by recordRepository.getHallOfFame().collectAsState(initial = emptyList())
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(sessionNotice) {
+        val msg = sessionNotice ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = msg,
+            actionLabel = "Sign In",
+            duration = SnackbarDuration.Long
+        )
+        mainViewModel.dismissSessionNotice()
+        if (result == SnackbarResult.ActionPerformed) {
+            onNavigateToLogin()
+        }
+    }
 
     fun selectTab(targetTab: Int) {
         if (targetTab != currentTab) {
@@ -87,6 +102,7 @@ fun MainScreen(
 
     Scaffold(
         modifier = modifier.testTag("main_screen"),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { ShyaamWordmark(showTagline = false) },

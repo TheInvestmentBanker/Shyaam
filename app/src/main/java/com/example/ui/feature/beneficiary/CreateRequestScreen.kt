@@ -18,8 +18,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,21 +38,30 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ads.AdManager
 import com.example.ads.UrgencyBoostPromptDialog
 import com.example.data.remote.DocumentUploadHelper
+import com.example.data.repository.AttachmentUploadStatus
 import com.example.domain.model.AssistanceCategory
+import com.example.domain.model.BeneficiaryRelation
 import com.example.domain.model.PublicVisibility
+import com.example.ui.components.BillDocumentViewerDialog
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.LocalAttachmentThumbnail
+import com.example.ui.components.ViewerDocumentItem
 import com.example.ui.theme.PrimaryForestGreen
 import com.example.ui.theme.SecondaryMint
 import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusWarning
 import com.example.ui.viewmodels.CreateRequestViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CreateRequestScreen(
     viewModel: CreateRequestViewModel,
@@ -68,6 +84,8 @@ fun CreateRequestScreen(
     val adConfig by adManager.remoteConfig.collectAsState()
 
     val selectedCategory by viewModel.selectedCategory.collectAsState()
+    val beneficiaryRelation by viewModel.beneficiaryRelation.collectAsState()
+    val familyMemberName by viewModel.familyMemberName.collectAsState()
     val institutionName by viewModel.institutionName.collectAsState()
     val billReference by viewModel.billReference.collectAsState()
     val billAmount by viewModel.billAmount.collectAsState()
@@ -76,37 +94,60 @@ fun CreateRequestScreen(
     val city by viewModel.city.collectAsState()
     val state by viewModel.state.collectAsState()
     val description by viewModel.description.collectAsState()
-    val selectedImages by viewModel.selectedImages.collectAsState()
     val publicProfileMode by viewModel.publicProfileMode.collectAsState()
+    val helperBillVisibility by viewModel.helperBillVisibility.collectAsState()
+    val whatsappNumber by viewModel.whatsappNumber.collectAsState()
+    val alternativeEmail by viewModel.alternativeEmail.collectAsState()
+    val instagramProfile by viewModel.instagramProfile.collectAsState()
+    val facebookProfile by viewModel.facebookProfile.collectAsState()
     val confirmationChecked by viewModel.confirmationChecked.collectAsState()
 
-    var showBoostDialog by remember { mutableStateOf(false) }
+    val selectedAttachments by viewModel.selectedAttachments.collectAsState()
+    val attachmentError by viewModel.attachmentError.collectAsState()
+    val isPreparingAttachments by viewModel.isPreparingAttachments.collectAsState()
+    val uploadProgressText by viewModel.uploadProgressText.collectAsState()
+    val isRetryingUploads by viewModel.isRetryingUploads.collectAsState()
 
-    // Protected flow: ZERO disruptive ads during request creation or bill image upload (Steps 1-5)
+    var showBoostDialog by remember { mutableStateOf(false) }
+    var showEnableBillVisibilityWarning by remember { mutableStateOf(false) }
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
+
+    // Zero-permission Android Photo Picker for up to 3 bill images (JPEG/PNG/WebP)
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(DocumentUploadHelper.MAX_IMAGE_ATTACHMENTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                viewModel.setPreparingAttachments(true)
+                val prepared = withContext(Dispatchers.IO) {
+                    uris.map { uri -> DocumentUploadHelper.prepareDocumentFromUri(context, uri) }
+                }
+                viewModel.addPreparedAttachments(prepared)
+                viewModel.setPreparingAttachments(false)
+            }
+        }
+    }
+
+    // Zero-permission Storage Access Framework picker for a single bill PDF (1-10 pages, <= 5 MB)
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                viewModel.setPreparingAttachments(true)
+                val prepared = withContext(Dispatchers.IO) {
+                    DocumentUploadHelper.prepareDocumentFromUri(context, uri)
+                }
+                viewModel.addPreparedAttachments(listOf(prepared))
+                viewModel.setPreparingAttachments(false)
+            }
+        }
+    }
+
+    // Protected flow: ZERO disruptive ads during request creation (Steps 1-5)
     DisposableEffect(step) {
         adManager.setProtectedFlowActive(step < 6)
         onDispose { adManager.setProtectedFlowActive(false) }
-    }
-
-    // Zero-permission Android Photo Picker (images only — JPEG / PNG / WebP, max 7 per request, no videos or PDFs)
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(DocumentUploadHelper.MAX_IMAGES_PER_REQUEST)
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            val preparedList = mutableListOf<com.example.data.remote.PreparedDocument>()
-            var firstError: String? = null
-            for (uri in uris) {
-                val res = DocumentUploadHelper.prepareFromUri(context, uri)
-                res.onSuccess { preparedList.add(it) }
-                    .onFailure { err -> if (firstError == null) firstError = err.message }
-            }
-            if (preparedList.isNotEmpty()) {
-                viewModel.addPreparedImages(preparedList)
-            }
-            if (firstError != null) {
-                viewModel.formError.value = firstError
-            }
-        }
     }
 
     Scaffold(
@@ -234,7 +275,7 @@ fun CreateRequestScreen(
                     }
                 }
 
-                // STEP 2: BILL DETAILS
+                // STEP 2: BILL DETAILS & BENEFICIARY IDENTITY
                 2 -> {
                     Text(
                         text = "Step 2: Enter Bill Details",
@@ -242,12 +283,51 @@ fun CreateRequestScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Provide accurate details directly from your official institutional bill.",
+                        text = "Submit one official institutional bill per request—for yourself or an immediate family member.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Who is this bill for?",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        BeneficiaryRelation.entries.forEach { relation ->
+                            FilterChip(
+                                selected = beneficiaryRelation == relation,
+                                onClick = {
+                                    viewModel.beneficiaryRelation.value = relation
+                                    if (relation == BeneficiaryRelation.SELF) {
+                                        viewModel.familyMemberName.value = ""
+                                    }
+                                },
+                                label = { Text(relation.label, fontSize = 12.sp) },
+                                modifier = Modifier.testTag("chip_relation_${relation.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    if (beneficiaryRelation != BeneficiaryRelation.SELF) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = familyMemberName,
+                            onValueChange = { viewModel.familyMemberName.value = it },
+                            label = { Text("${beneficiaryRelation.label}'s First Name or Label *") },
+                            placeholder = { Text("e.g. Father — Ramesh, or Daughter — Priya") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("input_family_member_name")
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedTextField(
                         value = institutionName,
@@ -326,159 +406,350 @@ fun CreateRequestScreen(
                     )
                 }
 
-                // STEP 3: PRIVATE BILL IMAGES UPLOAD (Zero-Permission Android Photo Picker — Images Only, Max 7)
+                // STEP 3: BILL DOCUMENT & IMAGE ATTACHMENTS
                 3 -> {
+                    val imageCount = selectedAttachments.count { it.document.isImage }
+                    val pdfCount = selectedAttachments.count { it.document.isPdf }
+                    val totalSizeBytes = selectedAttachments.sumOf { it.document.sizeBytes }
+                    val canAddImage = selectedAttachments.size < DocumentUploadHelper.MAX_ATTACHMENTS_PER_REQUEST &&
+                        imageCount < DocumentUploadHelper.MAX_IMAGE_ATTACHMENTS
+                    val canAddPdf = selectedAttachments.size < DocumentUploadHelper.MAX_ATTACHMENTS_PER_REQUEST &&
+                        pdfCount < DocumentUploadHelper.MAX_PDF_ATTACHMENTS
+
                     Text(
-                        text = "Step 3: Attach Bill Images (${selectedImages.size}/${DocumentUploadHelper.MAX_IMAGES_PER_REQUEST})",
+                        text = "Step 3: Supporting Bill Documents",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Attach up to 7 clear photos or screenshots of your official bill (JPEG, PNG, or WebP; max 5 MB per image). Videos and PDFs are not accepted.",
+                        text = "Attach photos or a PDF of the official institutional bill so moderators can verify your request. You can also continue without attachments if needed.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
+                    // Quota & total size summary bar
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_attachment_limits_summary"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = SecondaryMint.copy(alpha = 0.3f)),
-                        border = BorderStroke(1.dp, PrimaryForestGreen)
+                        colors = CardDefaults.cardColors(containerColor = SecondaryMint.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, PrimaryForestGreen.copy(alpha = 0.45f))
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Selected: ${selectedAttachments.size} / ${DocumentUploadHelper.MAX_ATTACHMENTS_PER_REQUEST} files",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = PrimaryForestGreen
+                                )
+                                Text(
+                                    text = DocumentUploadHelper.formatFileSize(totalSizeBytes),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = PrimaryForestGreen
+                                )
+                            }
+                            Text(
+                                text = "Images: $imageCount/${DocumentUploadHelper.MAX_IMAGE_ATTACHMENTS} (JPEG, PNG, WebP)  •  PDF: $pdfCount/${DocumentUploadHelper.MAX_PDF_ATTACHMENTS} (1–10 pages)  •  Max 5 MB each",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Action buttons (Photo Picker & SAF PDF Picker — zero broad storage permissions)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.clearAttachmentError()
+                                imagePickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = canAddImage && !isPreparingAttachments && !isSubmitting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_select_bill_images"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (canAddImage) PrimaryForestGreen else MaterialTheme.colorScheme.outlineVariant
+                            )
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Image,
+                                imageVector = Icons.Default.AddPhotoAlternate,
                                 contentDescription = null,
-                                tint = PrimaryForestGreen,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(18.dp),
+                                tint = if (canAddImage) PrimaryForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Add Images",
+                                color = if (canAddImage) PrimaryForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-                            if (selectedImages.isNotEmpty()) {
-                                Text(
-                                    text = "${selectedImages.size} of ${DocumentUploadHelper.MAX_IMAGES_PER_REQUEST} Bill Image(s) Selected",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    textAlign = TextAlign.Center
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.clearAttachmentError()
+                                pdfPickerLauncher.launch(arrayOf(DocumentUploadHelper.MIME_PDF))
+                            },
+                            enabled = canAddPdf && !isPreparingAttachments && !isSubmitting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_select_bill_pdf"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (canAddPdf) PrimaryForestGreen else MaterialTheme.colorScheme.outlineVariant
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (canAddPdf) PrimaryForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Add PDF",
+                                color = if (canAddPdf) PrimaryForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isPreparingAttachments) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = PrimaryForestGreen
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Validating file contents & size...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (attachmentError != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_attachment_validation_error")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                selectedImages.forEachIndexed { idx, img ->
-                                    val sizeKb = (img.bytes.size / 1024).coerceAtLeast(1)
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surface
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "${idx + 1}. ${img.filename}",
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                                    maxLines = 1
-                                                )
-                                                Text(
-                                                    text = "${img.mimeType} • $sizeKb KB",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { viewModel.removePreparedImage(idx) },
-                                                modifier = Modifier.testTag("btn_remove_bill_image_$idx")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = "Remove bill image ${idx + 1}",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (selectedImages.size < DocumentUploadHelper.MAX_IMAGES_PER_REQUEST) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            imagePickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("btn_add_more_bill_images")
-                                    ) {
-                                        Icon(imageVector = Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Add More Images (${DocumentUploadHelper.MAX_IMAGES_PER_REQUEST - selectedImages.size} left)")
-                                    }
-                                }
-                            } else {
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "No bill images attached yet (Recommended)",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "Accepted: JPEG, PNG, WebP • Max 7 images • Max 5 MB each",
+                                    text = attachmentError!!,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Button(
-                                    onClick = {
-                                        imagePickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
-                                    modifier = Modifier.testTag("btn_pick_bill_images")
+                                IconButton(
+                                    onClick = { viewModel.clearAttachmentError() },
+                                    modifier = Modifier.size(32.dp)
                                 ) {
-                                    Icon(imageVector = Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Select Bill Images")
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Dismiss validation message",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    if (selectedAttachments.isEmpty()) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_no_attachments_selected"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "No bill files selected yet",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Tap Add Images or Add PDF to attach and preview your bill before submitting, or tap Continue to proceed without files.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            selectedAttachments.forEachIndexed { idx, item ->
+                                val doc = item.document
+                                val typeLabel = when {
+                                    doc.isPdf -> "PDF • ${doc.pageCount ?: 1} page(s)"
+                                    doc.mimeType.equals("image/png", true) -> "PNG Image"
+                                    doc.mimeType.equals("image/webp", true) -> "WebP Image"
+                                    else -> "JPEG Image"
+                                }
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { previewIndex = idx }
+                                        .testTag("card_selected_attachment_$idx"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        LocalAttachmentThumbnail(document = doc)
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = doc.filename,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "$typeLabel • ${DocumentUploadHelper.formatFileSize(doc.sizeBytes)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (doc.isPdf) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = "Validated locally • PDF (${doc.pageCount ?: 1} page(s)) ready to upload",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = PrimaryForestGreen
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { previewIndex = idx },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("btn_preview_attachment_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Visibility,
+                                                contentDescription = "Preview ${doc.filename}",
+                                                tint = PrimaryForestGreen
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.removeAttachment(doc.localId) },
+                                            enabled = !isSubmitting,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("btn_remove_attachment_$idx")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = "Remove ${doc.filename}",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Privacy protection: Original bill images are private and accessible only to you and authorized Shyaam moderators during review. They are never publicly exposed or shared directly with donors. Please mask unrelated personal IDs (like Aadhaar or bank details) before uploading.",
+                        text = "Privacy & Review Policy: All submitted requests remain private in Pending Review until inspected and approved by an authorized Shyaam moderator. Never include sensitive personal IDs (such as Aadhaar, PAN, or bank passwords).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                // STEP 4: PUBLIC PROFILE PRIVACY
+                // STEP 4: PUBLIC PROFILE PRIVACY & PREFERRED CONTACT DETAILS
                 4 -> {
                     Text(
-                        text = "Step 4: Choose Public Profile Mode",
+                        text = "Step 4: Privacy & Preferred Contact Details",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Control how your identity appears on the discovery feed.",
+                        text = "Control how your identity appears publicly and how accepted helpers may reach you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = "Public Profile Display Mode",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     listOf(
                         PublicVisibility.ANONYMOUS to ("Anonymous" to "Display only 'Anonymous' and city. Name is never shown."),
@@ -518,6 +789,173 @@ fun CreateRequestScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // BILL DOCUMENT VISIBILITY FOR HELPERS (Separate from contact consent; private by default)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_create_helper_bill_visibility"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(
+                            1.dp,
+                            if (helperBillVisibility) PrimaryForestGreen else MaterialTheme.colorScheme.outlineVariant
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (helperBillVisibility) Icons.Default.Visibility else Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = PrimaryForestGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Helper Bill Visibility (Optional)",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            text = if (helperBillVisibility) {
+                                                "Allowed for helpers after moderation approval"
+                                            } else {
+                                                "Private — only you and moderators (Recommended)"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (helperBillVisibility) PrimaryForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = helperBillVisibility,
+                                    onCheckedChange = { wantEnable ->
+                                        if (wantEnable) {
+                                            showEnableBillVisibilityWarning = true
+                                        } else {
+                                            viewModel.helperBillVisibility.value = false
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("switch_create_helper_bill_visibility")
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "• Your bill documents are always hidden while pending review.\n• If enabled, helpers can inspect attachments in-app only after moderation approval.\n• You can turn this off anytime on your request page to block future helper viewing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // PREFERRED CONTACT DETAILS SECTION
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_preferred_contact_details"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, PrimaryForestGreen.copy(alpha = 0.4f))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Private contact details",
+                                    tint = PrimaryForestGreen,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Preferred Contact Details",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = PrimaryForestGreen
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Choose how you would like potential helpers to contact you. Your contact information remains private and is shared only with helpers you explicitly accept.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 18.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = SecondaryMint.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "At least one primary contact method is required: WhatsApp number OR Alternative email. Social profiles alone are optional and not sufficient on their own.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PrimaryForestGreen,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = whatsappNumber,
+                                onValueChange = { viewModel.whatsappNumber.value = it },
+                                label = { Text("WhatsApp Number (with country code)") },
+                                placeholder = { Text("e.g. +91 9876543210") },
+                                supportingText = { Text("Include country code starting with + (e.g. +91). Stored privately for this request only.") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_contact_whatsapp")
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = alternativeEmail,
+                                onValueChange = { viewModel.alternativeEmail.value = it },
+                                label = { Text("Alternative Email") },
+                                placeholder = { Text("e.g. contact@example.com") },
+                                supportingText = { Text("Optional if WhatsApp is provided. Never shown publicly.") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_contact_email")
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = instagramProfile,
+                                onValueChange = { viewModel.instagramProfile.value = it },
+                                label = { Text("Instagram Profile (Optional)") },
+                                placeholder = { Text("@username or https://instagram.com/username") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_contact_instagram")
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = facebookProfile,
+                                onValueChange = { viewModel.facebookProfile.value = it },
+                                label = { Text("Facebook Profile (Optional)") },
+                                placeholder = { Text("https://facebook.com/your.profile") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_contact_facebook")
+                            )
+                        }
+                    }
                 }
 
                 // STEP 5: REVIEW
@@ -535,6 +973,13 @@ fun CreateRequestScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    val configuredChannelsLabel = buildList {
+                        if (whatsappNumber.isNotBlank()) add("WhatsApp")
+                        if (alternativeEmail.isNotBlank()) add("Alternative Email")
+                        if (instagramProfile.isNotBlank()) add("Instagram")
+                        if (facebookProfile.isNotBlank()) add("Facebook")
+                    }.joinToString(", ").ifBlank { "None" }
+
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -544,16 +989,66 @@ fun CreateRequestScreen(
                             Text("Summary", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             Spacer(modifier = Modifier.height(8.dp))
                             ReviewRow("Category:", selectedCategory?.displayName ?: "N/A")
+                            ReviewRow(
+                                "Beneficiary:",
+                                if (beneficiaryRelation == BeneficiaryRelation.SELF) {
+                                    "Myself (Account Holder)"
+                                } else {
+                                    "${beneficiaryRelation.label} (${familyMemberName.trim()})"
+                                }
+                            )
                             ReviewRow("Institution:", institutionName)
                             ReviewRow("Reference No:", billReference)
                             ReviewRow("Outstanding:", "₹$outstandingAmount (Total: ₹$billAmount)")
                             ReviewRow("Location:", "$city, $state")
                             ReviewRow("Due in:", "$dueDateDays days")
-                            ReviewRow(
-                                "Bill Images:",
-                                if (selectedImages.isEmpty()) "None attached" else "${selectedImages.size} private image(s)"
-                            )
+                            val attachmentSummary = if (selectedAttachments.isEmpty()) {
+                                "None selected"
+                            } else {
+                                val imgs = selectedAttachments.count { it.document.isImage }
+                                val pdfs = selectedAttachments.count { it.document.isPdf }
+                                val totalBytes = selectedAttachments.sumOf { it.document.sizeBytes }
+                                val parts = buildList {
+                                    if (imgs > 0) add("$imgs image${if (imgs == 1) "" else "s"}")
+                                    if (pdfs > 0) add("$pdfs PDF")
+                                }.joinToString(", ")
+                                "${selectedAttachments.size} file(s) ($parts • ${DocumentUploadHelper.formatFileSize(totalBytes)})"
+                            }
+                            ReviewRow("Bill Attachments:", attachmentSummary)
                             ReviewRow("Display Mode:", publicProfileMode.name)
+                            ReviewRow(
+                                "Helper Bill Viewing:",
+                                if (helperBillVisibility) "Allowed after approval" else "Private (owner & moderators only)"
+                            )
+                            ReviewRow("Private Contact:", "$configuredChannelsLabel (consent-only)")
+                        }
+                    }
+
+                    if (isSubmitting && uploadProgressText != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            color = SecondaryMint.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("banner_upload_progress")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = PrimaryForestGreen
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = uploadProgressText!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PrimaryForestGreen
+                                )
+                            }
                         }
                     }
 
@@ -609,6 +1104,158 @@ fun CreateRequestScreen(
                                 textAlign = TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            createdRequestId?.let { reqId ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Request Reference: #${reqId.take(8)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = PrimaryForestGreen
+                                )
+                            }
+
+                            // Truthful per-attachment upload summary & retry button (never hides failures or 503/400)
+                            if (selectedAttachments.isNotEmpty()) {
+                                val uploadedCount = selectedAttachments.count { it.uploadStatus == AttachmentUploadStatus.UPLOADED }
+                                val awaitingPdfCount = selectedAttachments.count { it.uploadStatus == AttachmentUploadStatus.AWAITING_BACKEND_PDF_SUPPORT }
+                                val disabledCount = selectedAttachments.count { it.uploadStatus == AttachmentUploadStatus.UPLOADS_DISABLED }
+                                val failedCount = selectedAttachments.count { it.uploadStatus == AttachmentUploadStatus.FAILED }
+                                val hasRetryable = selectedAttachments.any {
+                                    it.uploadStatus == AttachmentUploadStatus.FAILED ||
+                                        it.uploadStatus == AttachmentUploadStatus.UPLOADS_DISABLED ||
+                                        it.uploadStatus == AttachmentUploadStatus.PENDING
+                                }
+                                val summaryParts = buildList {
+                                    add("$uploadedCount of ${selectedAttachments.size} uploaded")
+                                    if (awaitingPdfCount > 0) add("$awaitingPdfCount awaiting PDF support")
+                                    if (disabledCount > 0) add("$disabledCount deferred (uploads disabled)")
+                                    if (failedCount > 0) add("$failedCount failed")
+                                }.joinToString(" • ")
+
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("card_post_submit_attachment_status"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Bill Attachment Status",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            text = summaryParts,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("text_upload_status_summary")
+                                        )
+                                        if (isRetryingUploads && uploadProgressText != null) {
+                                            Text(
+                                                text = uploadProgressText!!,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PrimaryForestGreen
+                                            )
+                                        }
+                                        selectedAttachments.forEachIndexed { idx, item ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { previewIndex = idx }
+                                                    .testTag("row_upload_status_$idx"),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                if (item.uploadStatus == AttachmentUploadStatus.UPLOADING) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier
+                                                            .padding(top = 2.dp)
+                                                            .size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = PrimaryForestGreen
+                                                    )
+                                                } else {
+                                                    val (icon, tint, statusTitle) = when (item.uploadStatus) {
+                                                        AttachmentUploadStatus.UPLOADED ->
+                                                            Triple(Icons.Default.CheckCircle, StatusSuccess, "Uploaded")
+                                                        AttachmentUploadStatus.AWAITING_BACKEND_PDF_SUPPORT ->
+                                                            Triple(Icons.Default.Info, StatusWarning, "Awaiting PDF backend support")
+                                                        AttachmentUploadStatus.UPLOADS_DISABLED ->
+                                                            Triple(Icons.Default.Warning, StatusWarning, "Server uploads disabled")
+                                                        AttachmentUploadStatus.FAILED ->
+                                                            Triple(Icons.Default.ErrorOutline, MaterialTheme.colorScheme.error, "Upload failed")
+                                                        else ->
+                                                            Triple(Icons.Default.Info, MaterialTheme.colorScheme.onSurfaceVariant, "Pending")
+                                                    }
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = statusTitle,
+                                                        tint = tint,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = item.document.filename,
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val fallbackStatus = when (item.uploadStatus) {
+                                                        AttachmentUploadStatus.UPLOADED -> "Uploaded"
+                                                        AttachmentUploadStatus.AWAITING_BACKEND_PDF_SUPPORT -> "Awaiting PDF backend support"
+                                                        AttachmentUploadStatus.UPLOADS_DISABLED -> "Server uploads disabled"
+                                                        AttachmentUploadStatus.FAILED -> "Upload failed"
+                                                        AttachmentUploadStatus.UPLOADING -> "Uploading..."
+                                                        AttachmentUploadStatus.PENDING -> "Pending"
+                                                    }
+                                                    Text(
+                                                        text = item.statusMessage ?: fallbackStatus,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (hasRetryable && createdRequestId != null) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            OutlinedButton(
+                                                onClick = { viewModel.retryFailedUploads() },
+                                                enabled = !isRetryingUploads,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("btn_retry_failed_uploads"),
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, PrimaryForestGreen)
+                                            ) {
+                                                if (isRetryingUploads) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = PrimaryForestGreen
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text("Retrying uploads...")
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Refresh,
+                                                        contentDescription = null,
+                                                        tint = PrimaryForestGreen,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Retry Failed Uploads", color = PrimaryForestGreen)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
                             // Optional Rewarded Urgency Boost ONLY when server confirms urgency eligibility & remote flag is ON
                             if (boostEligibility?.eligible == true && adConfig.rewardedUrgencyBoostEnabled && createdRequestId != null) {
@@ -686,6 +1333,52 @@ fun CreateRequestScreen(
                 Spacer(modifier = Modifier.height(32.dp))
             }
         }
+    }
+
+    // Local pre-submission full-screen preview (images + native PdfRenderer PDFs)
+    if (previewIndex != null && selectedAttachments.isNotEmpty()) {
+        val viewerDocs = remember(selectedAttachments) {
+            selectedAttachments.map { ViewerDocumentItem.fromPrepared(it.document) }
+        }
+        BillDocumentViewerDialog(
+            documents = viewerDocs,
+            initialIndex = previewIndex!!.coerceIn(0, viewerDocs.lastIndex),
+            onDismiss = { previewIndex = null }
+        )
+    }
+
+    if (showEnableBillVisibilityWarning) {
+        AlertDialog(
+            onDismissRequest = { showEnableBillVisibilityWarning = false },
+            title = { Text("Allow Helpers to View Bills?") },
+            text = {
+                Text(
+                    text = "If you enable this option, signed-in helpers will be able to inspect your bill attachments in-app once moderators approve your request.\n\n" +
+                        "• Pending requests remain strictly private until approved.\n" +
+                        "• Turning this off later blocks future helper access without deleting your files.\n" +
+                        "• However, Shyaam cannot remove copies or screenshots taken by someone who viewed your bill while enabled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.helperBillVisibility.value = true
+                        showEnableBillVisibilityWarning = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
+                    modifier = Modifier.testTag("btn_confirm_create_bill_visibility")
+                ) {
+                    Text("Allow After Approval")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEnableBillVisibilityWarning = false }) {
+                    Text("Keep Private")
+                }
+            }
+        )
     }
 
     if (showBoostDialog && createdRequestId != null) {

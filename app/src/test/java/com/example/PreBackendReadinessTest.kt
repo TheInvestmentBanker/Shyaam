@@ -206,10 +206,21 @@ class PreBackendReadinessTest {
         assertEquals("tuition_1.jpg", domain.images[0].filename)
     }
 
+    private fun createTestAesGcmCipher(): AesGcmTokenCipher {
+        val generator = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        val secretKey = generator.generateKey()
+        val keyProvider = object : TokenKeyProvider {
+            override fun getExistingKey() = secretKey
+            override fun getOrCreateKey() = secretKey
+            override fun recreateKey() = secretKey
+        }
+        return AesGcmTokenCipher(keyProvider = keyProvider)
+    }
+
     @Test
     fun tokenStorage_savesReadsAndClearsSessionCleanly() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val storage = TokenStorage(context)
+        val storage = TokenStorage(context, createTestAesGcmCipher())
         storage.clearTokens()
         assertNull(storage.getAccessTokenSync())
         assertNull(storage.getRefreshTokenSync())
@@ -235,7 +246,7 @@ class PreBackendReadinessTest {
     @Test
     fun authInterceptor_skipsPublicAuthPathsAndAttachesBearerOnProtectedPaths() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val storage = TokenStorage(context)
+        val storage = TokenStorage(context, createTestAesGcmCipher())
         storage.saveTokens("my-jwt-token", "my-refresh-token")
         val interceptor = AuthInterceptor(storage)
         try {

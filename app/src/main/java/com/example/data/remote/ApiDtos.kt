@@ -21,6 +21,16 @@ data class SuccessMessageDto(
     val message: String? = null
 )
 
+// --- Health Check DTO ---
+@JsonClass(generateAdapter = true)
+data class HealthResponse(
+    val status: String,
+    val service: String,
+    val version: String? = null,
+    val database: String,
+    val timestamp: String
+)
+
 // --- Auth & User DTOs ---
 @JsonClass(generateAdapter = true)
 data class RegisterBody(
@@ -102,6 +112,7 @@ data class UserDto(
     val publicVisibility: String = "FIRST_NAME_ONLY",
     val recognitionPreference: String = "PUBLIC_DISPLAY_NAME",
     val isAdmin: Boolean = false,
+    val adminRole: String? = null,
     val roles: List<String> = listOf("DONOR", "BENEFICIARY"),
     val emailVerified: Boolean = false,
     val accountStatus: String = "ACTIVE",
@@ -127,6 +138,28 @@ data class UsersListResponse(
 
 // --- Assistance Requests DTOs ---
 @JsonClass(generateAdapter = true)
+data class ContactPreferencesBody(
+    val whatsappNumber: String? = null,
+    val alternativeEmail: String? = null,
+    val instagramProfile: String? = null,
+    val facebookProfile: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PrivateContactPreferencesDto(
+    val whatsappNumber: String? = null,
+    val alternativeEmail: String? = null,
+    val instagramUrl: String? = null,
+    val facebookUrl: String? = null,
+    val availableChannels: List<String> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class PrivateContactPreferencesResponse(
+    val contactPreferences: PrivateContactPreferencesDto? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class CreateRequestBody(
     val category: String,
     val institutionName: String,
@@ -137,7 +170,9 @@ data class CreateRequestBody(
     val description: String,
     val city: String,
     val state: String,
-    val publicVisibility: String = "FIRST_NAME_ONLY"
+    val publicVisibility: String = "FIRST_NAME_ONLY",
+    val helperBillVisibility: Boolean = false,
+    val contactPreferences: ContactPreferencesBody? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -148,7 +183,24 @@ data class UpdateRequestBody(
     val description: String? = null,
     val city: String? = null,
     val state: String? = null,
-    val publicVisibility: String? = null
+    val publicVisibility: String? = null,
+    val helperBillVisibility: Boolean? = null,
+    val contactPreferences: ContactPreferencesBody? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class UpdateBillVisibilityBody(
+    val helperBillVisibility: Boolean
+)
+
+@JsonClass(generateAdapter = true)
+data class BillVisibilityResponse(
+    val requestId: String,
+    val helperBillVisibility: Boolean = false,
+    val moderationStatus: String = "PENDING_REVIEW",
+    val assistanceStatus: String = "UNDER_REVIEW",
+    val helpersCanCurrentlyView: Boolean = false,
+    val updatedAt: Long? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -175,6 +227,7 @@ data class AssistanceRequestDto(
     val documentFilename: String? = null,
     val imageCount: Int = 0,
     val images: List<UploadedDocumentDto> = emptyList(),
+    val helperBillVisibility: Boolean = false,
     val publicVisibility: String = "FIRST_NAME_ONLY",
     val moderationStatus: String = "PENDING_REVIEW",
     val moderationNote: String? = null,
@@ -221,7 +274,9 @@ data class UploadedDocumentDto(
     val filename: String,
     val mimeType: String,
     val sizeBytes: Int,
-    val uploadedAt: Long
+    val uploadedAt: Long,
+    val attachmentKind: String? = null,
+    val pdfPageCount: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -237,22 +292,50 @@ data class BoostEligibilityDto(
 @JsonClass(generateAdapter = true)
 data class CreateContactBody(
     val assistanceRequestId: String,
-    val introductionMessage: String
+    val introductionMessage: String = ""
 )
 
 @JsonClass(generateAdapter = true)
 data class AcceptContactBody(
-    val selectedChannels: List<String>,
-    val sharedContactDetail: String
+    val selectedChannels: List<String>? = null,
+    val sharedContactDetail: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class GrantConsentBody(
+    val selectedChannels: List<String>
+)
+
+@JsonClass(generateAdapter = true)
+data class SharedContactsDto(
+    val whatsappNumber: String? = null,
+    val whatsappUrl: String? = null,
+    val alternativeEmail: String? = null,
+    val instagramUrl: String? = null,
+    val facebookUrl: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SharedContactAccessResponse(
+    val contactRequestId: String,
+    val assistanceRequestId: String,
+    val consentStatus: String,
+    val selectedChannels: List<String> = emptyList(),
+    val grantedAt: Long = System.currentTimeMillis(),
+    val sharedContacts: SharedContactsDto? = null,
+    val legacySharedContactDetail: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class ContactConsentDto(
     val id: String,
     val contactRequestId: String,
+    val assistanceRequestId: String = "",
     val beneficiaryId: String,
+    val helperId: String = "",
     val selectedChannels: List<String> = emptyList(),
     val sharedContactDetail: String? = null,
+    val sharedContacts: SharedContactsDto? = null,
     val consentStatus: String = "GRANTED",
     val grantedAt: Long = System.currentTimeMillis(),
     val revokedAt: Long? = null
@@ -269,11 +352,12 @@ data class ContactRequestDto(
     val assistanceRequestId: String,
     val institutionName: String = "",
     val category: String = "OTHER",
-    val introductionMessage: String,
+    val introductionMessage: String = "",
     val status: String = "PENDING",
     val createdAt: Long = System.currentTimeMillis(),
     val acceptedAt: Long? = null,
     val rejectedAt: Long? = null,
+    val availableContactChannels: List<String> = emptyList(),
     val consent: ContactConsentDto? = null
 )
 
@@ -449,6 +533,40 @@ data class CreateReportBody(
 )
 
 @JsonClass(generateAdapter = true)
+data class CreatedReportSummaryDto(
+    val id: String,
+    val status: String = "PENDING_REVIEW",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class CreateReportResponse(
+    val report: CreatedReportSummaryDto
+)
+
+@JsonClass(generateAdapter = true)
+data class AdminRequestsListResponse(
+    val items: List<AssistanceRequestDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class ModerationHistoryItemDto(
+    val id: String,
+    val requestId: String,
+    val adminId: String? = null,
+    val adminName: String = "Moderator",
+    val previousStatus: String = "PENDING_REVIEW",
+    val decision: String = "PENDING_REVIEW",
+    val note: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class ModerationHistoryResponse(
+    val items: List<ModerationHistoryItemDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
 data class AdminOverviewResponse(
     val metrics: AdminMetricsDto
 )
@@ -509,6 +627,7 @@ data class AdminAuditEventDto(
     val eventType: String,
     val targetType: String,
     val targetId: String,
+    val metadata: Map<String, Any?>? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -554,23 +673,19 @@ fun UserDto.toDomain(): User {
 
 fun AssistanceRequestDto.toDomain(): AssistanceRequest {
     val tier = runCatching { UrgencyTier.valueOf(urgencyTier) }.getOrDefault(UrgencyTier.NORMAL)
-    val verStatus = when (verificationStatus.uppercase()) {
-        "VERIFIED" -> VerificationStatus.VERIFIED_DEMO
-        "SUBMITTED" -> VerificationStatus.SUBMITTED_DEMO
-        "DOCUMENT_MATCHED" -> VerificationStatus.DOCUMENT_MATCHED
-        "UNDER_REVIEW" -> VerificationStatus.UNDER_REVIEW
-        "REJECTED" -> VerificationStatus.REJECTED
-        else -> VerificationStatus.SUBMITTED_DEMO
-    }
-    val modStatus = runCatching { ModerationStatus.valueOf(moderationStatus.uppercase()) }
-        .getOrDefault(ModerationStatus.PENDING_REVIEW)
+    val verStatus = VerificationStatus.fromApi(verificationStatus)
+    val modStatus = ModerationStatus.fromApi(moderationStatus)
     val mappedImages = images.map {
         RequestImageMeta(
             id = it.id,
             filename = it.filename,
             mimeType = it.mimeType,
             sizeBytes = it.sizeBytes,
-            uploadedAt = it.uploadedAt
+            uploadedAt = it.uploadedAt,
+            attachmentKind = it.attachmentKind ?: if (it.mimeType.equals("application/pdf", ignoreCase = true) ||
+                it.filename.endsWith(".pdf", ignoreCase = true)
+            ) "PDF" else "IMAGE",
+            pdfPageCount = it.pdfPageCount
         )
     }
     val effectiveImageCount = maxOf(imageCount, mappedImages.size, if (hasDocument) 1 else 0)
@@ -591,11 +706,13 @@ fun AssistanceRequestDto.toDomain(): AssistanceRequest {
         documentReference = if (effectiveImageCount > 0) (documentFilename ?: mappedImages.firstOrNull()?.filename ?: "$effectiveImageCount bill image(s)") else null,
         imageCount = effectiveImageCount,
         images = mappedImages,
+        helperBillVisibility = helperBillVisibility,
         publicVisibility = runCatching { PublicVisibility.valueOf(publicVisibility) }.getOrDefault(PublicVisibility.FIRST_NAME_ONLY),
         moderationStatus = modStatus,
         moderationNote = moderationNote,
+        moderatedAt = moderatedAt,
         verificationStatus = verStatus,
-        assistanceStatus = runCatching { AssistanceStatus.valueOf(assistanceStatus) }.getOrDefault(AssistanceStatus.UNDER_REVIEW),
+        assistanceStatus = AssistanceStatus.fromApi(assistanceStatus),
         urgencyTier = tier,
         urgencyScore = urgencyScore,
         boostUsed = boostUsed,
@@ -606,6 +723,82 @@ fun AssistanceRequestDto.toDomain(): AssistanceRequest {
         updatedAt = updatedAt
     )
 }
+
+fun ModerationHistoryItemDto.toDomain(): ModerationDecisionRecord = ModerationDecisionRecord(
+    id = id,
+    requestId = requestId,
+    adminId = adminId,
+    adminName = adminName.ifBlank { "Moderator" },
+    previousStatus = ModerationStatus.fromApi(previousStatus),
+    decision = ModerationStatus.fromApi(decision),
+    note = note?.trim()?.takeIf { it.isNotBlank() },
+    createdAt = createdAt
+)
+
+fun CreatedReportSummaryDto.toDomain(): CreatedReportReceipt = CreatedReportReceipt(
+    id = id,
+    status = status,
+    createdAt = createdAt
+)
+
+fun AdminReportItemDto.toDomain(): UserReport = UserReport(
+    id = id,
+    reporterId = reporterId,
+    reportedUserId = reportedUserId,
+    assistanceRequestId = assistanceRequestId,
+    reportCategory = ReportCategory.fromApiCategory(reportCategory),
+    description = description,
+    status = status,
+    createdAt = createdAt,
+    reporterName = reporterName,
+    reportedName = reportedName
+)
+
+fun AdminAuditEventDto.toDomain(): AuditEvent {
+    val mappedType = AuditEventType.fromApiEventType(eventType)
+    val metaPairs = metadata
+        ?.entries
+        ?.filter { (_, value) -> value != null && value.toString().isNotBlank() }
+        ?.joinToString(" • ") { (key, value) -> "$key: $value" }
+        ?.takeIf { it.isNotBlank() }
+    val baseDesc = "${mappedType.label} on ${targetType.lowercase()} (${targetId.take(12)})"
+    val fullDesc = if (metaPairs != null) "$baseDesc — $metaPairs" else baseDesc
+    return AuditEvent(
+        id = id,
+        actorId = actorId ?: "system",
+        actorName = actorRole,
+        eventType = mappedType,
+        targetId = targetId,
+        timestamp = createdAt,
+        description = fullDesc,
+        rawEventType = eventType,
+        metadataSummary = metaPairs
+    )
+}
+
+private fun mapApiChannel(ch: String): CommunicationChannel = when (ch.trim().uppercase()) {
+    "WHATSAPP" -> CommunicationChannel.WHATSAPP
+    "PHONE", "PHONE_CALL" -> CommunicationChannel.PHONE_CALL
+    "EMAIL" -> CommunicationChannel.EMAIL
+    "INSTAGRAM" -> CommunicationChannel.INSTAGRAM
+    "FACEBOOK" -> CommunicationChannel.FACEBOOK
+    else -> CommunicationChannel.OTHER
+}
+
+fun SharedContactsDto.toDomain(): SharedContactMethods? = SharedContactMethods(
+    whatsappNumber = whatsappNumber?.trim()?.takeIf { it.isNotEmpty() },
+    whatsappUrl = whatsappUrl?.trim()?.takeIf { it.isNotEmpty() },
+    alternativeEmail = alternativeEmail?.trim()?.takeIf { it.isNotEmpty() },
+    instagramUrl = instagramUrl?.trim()?.takeIf { it.isNotEmpty() },
+    facebookUrl = facebookUrl?.trim()?.takeIf { it.isNotEmpty() }
+).takeIf { it.hasAnyMethod() }
+
+fun PrivateContactPreferencesDto.toDomain(): RequestContactPreferences = RequestContactPreferences(
+    whatsappNumber = whatsappNumber,
+    alternativeEmail = alternativeEmail,
+    instagramUrl = instagramUrl,
+    facebookUrl = facebookUrl
+)
 
 fun ContactRequestDto.toDomain(): ContactRequest = ContactRequest(
     id = id,
@@ -618,26 +811,30 @@ fun ContactRequestDto.toDomain(): ContactRequest = ContactRequest(
     status = runCatching { ContactRequestStatus.valueOf(status) }.getOrDefault(ContactRequestStatus.PENDING),
     createdAt = createdAt,
     acceptedAt = acceptedAt,
-    rejectedAt = rejectedAt
+    rejectedAt = rejectedAt,
+    institutionName = institutionName,
+    beneficiaryPublicLabel = beneficiaryPublicLabel,
+    category = runCatching { AssistanceCategory.valueOf(category) }.getOrDefault(AssistanceCategory.OTHER),
+    availableContactChannels = availableContactChannels.map(::mapApiChannel).distinct()
 )
 
-fun ContactConsentDto.toDomain(): ContactConsent = ContactConsent(
-    id = id,
-    contactRequestId = contactRequestId,
-    beneficiaryId = beneficiaryId,
-    selectedChannels = selectedChannels.map { ch ->
-        when (ch.uppercase()) {
-            "WHATSAPP" -> CommunicationChannel.WHATSAPP
-            "PHONE", "PHONE_CALL" -> CommunicationChannel.PHONE_CALL
-            "EMAIL" -> CommunicationChannel.EMAIL
-            else -> CommunicationChannel.OTHER
-        }
-    },
-    sharedContactDetail = sharedContactDetail.orEmpty(),
-    consentStatus = runCatching { ConsentStatus.valueOf(consentStatus) }.getOrDefault(ConsentStatus.GRANTED),
-    grantedAt = grantedAt,
-    revokedAt = revokedAt
-)
+fun ContactConsentDto.toDomain(): ContactConsent {
+    val parsedStatus = runCatching { ConsentStatus.valueOf(consentStatus) }.getOrDefault(ConsentStatus.GRANTED)
+    val isActive = parsedStatus == ConsentStatus.GRANTED
+    return ContactConsent(
+        id = id,
+        contactRequestId = contactRequestId,
+        beneficiaryId = beneficiaryId,
+        selectedChannels = selectedChannels.map(::mapApiChannel).distinct(),
+        sharedContactDetail = if (isActive) sharedContactDetail.orEmpty() else "",
+        consentStatus = parsedStatus,
+        grantedAt = grantedAt,
+        revokedAt = revokedAt,
+        assistanceRequestId = assistanceRequestId,
+        helperId = helperId,
+        sharedContacts = if (isActive) sharedContacts?.toDomain() else null
+    )
+}
 
 fun AssistanceRecordDto.toDomain(): AssistanceRecord = AssistanceRecord(
     id = id,
@@ -653,7 +850,9 @@ fun AssistanceRecordDto.toDomain(): AssistanceRecord = AssistanceRecord(
     confirmationStatus = runCatching { ConfirmationStatus.valueOf(confirmationStatus) }
         .getOrDefault(ConfirmationStatus.PENDING_CONFIRMATION),
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    institutionName = institutionName,
+    beneficiaryPublicLabel = beneficiaryPublicLabel
 )
 
 fun NotificationDto.toDomain(): NotificationItem = NotificationItem(

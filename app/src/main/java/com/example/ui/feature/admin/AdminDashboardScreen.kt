@@ -1,7 +1,5 @@
 package com.example.ui.feature.admin
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,8 +11,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
@@ -22,8 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,8 +29,11 @@ import com.example.ads.AdManager
 import com.example.data.remote.AdminAdsConfigPatchBody
 import com.example.domain.model.AccountStatus
 import com.example.domain.model.AssistanceRequest
+import com.example.domain.model.ModerationDecisionRecord
 import com.example.domain.model.ModerationStatus
+import com.example.ui.components.BillDocumentViewerDialog
 import com.example.ui.components.ModerationStatusBadge
+import com.example.ui.components.ViewerDocumentItem
 import com.example.ui.theme.PrimaryForestGreen
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
@@ -56,11 +56,13 @@ fun AdminDashboardScreen(
     val reports by viewModel.reports.collectAsState()
     val auditEvents by viewModel.auditEvents.collectAsState()
     val adsConfig by viewModel.adsConfig.collectAsState()
+    val selectedModerationFilter by viewModel.selectedModerationFilter.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+    val documentViewerState by viewModel.documentViewerState.collectAsState()
 
-    var inspectImagesRequest by remember { mutableStateOf<AssistanceRequest?>(null) }
     var moderationDialogTarget by remember { mutableStateOf<Pair<AssistanceRequest, ModerationStatus>?>(null) }
+    var moderationHistoryTarget by remember { mutableStateOf<AssistanceRequest?>(null) }
 
     // Protected admin session: never show disruptive ads inside moderation console
     DisposableEffect(Unit) {
@@ -214,6 +216,28 @@ fun AdminDashboardScreen(
                                     text = "Moderation Queue (${requests.size})",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedModerationFilter == null,
+                                        onClick = { viewModel.setModerationFilter(null) },
+                                        label = { Text("All", fontSize = 12.sp) },
+                                        modifier = Modifier.testTag("chip_admin_filter_all")
+                                    )
+                                    ModerationStatus.entries.forEach { status ->
+                                        FilterChip(
+                                            selected = selectedModerationFilter == status,
+                                            onClick = { viewModel.setModerationFilter(status) },
+                                            label = { Text(status.label, fontSize = 12.sp) },
+                                            modifier = Modifier.testTag("chip_admin_filter_${status.name.lowercase()}")
+                                        )
+                                    }
+                                }
                             }
                             items(requests, key = { it.id }) { req ->
                                 Card(
@@ -256,18 +280,39 @@ fun AdminDashboardScreen(
                                             )
                                         }
 
-                                        if (req.images.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(8.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             OutlinedButton(
-                                                onClick = { inspectImagesRequest = req },
+                                                onClick = { moderationHistoryTarget = req },
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("btn_admin_inspect_images_${req.id}"),
+                                                    .weight(1f)
+                                                    .testTag("btn_admin_history_${req.id}"),
                                                 shape = RoundedCornerShape(8.dp)
                                             ) {
-                                                Icon(imageVector = Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Icon(imageVector = Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Inspect Private Bill Images (${req.images.size})", fontSize = 12.sp)
+                                                Text("History", fontSize = 12.sp)
+                                            }
+                                            val docCount = req.imageCount.coerceAtLeast(req.images.size)
+                                            if (docCount > 0 || req.documentReference != null) {
+                                                OutlinedButton(
+                                                    onClick = { viewModel.openAdminDocumentViewer(req) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("btn_admin_inspect_images_${req.id}"),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Icon(imageVector = Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = if (docCount > 0) "Documents ($docCount)" else "Inspect Docs",
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
                                             }
                                         }
 
@@ -403,6 +448,22 @@ fun AdminDashboardScreen(
                                                 Text(text = rep.status, style = MaterialTheme.typography.labelSmall)
                                             }
                                             Spacer(modifier = Modifier.height(4.dp))
+                                            if (rep.reporterName.isNotBlank() || rep.reportedName.isNotBlank()) {
+                                                Text(
+                                                    text = "Reporter: ${rep.reporterName.ifBlank { rep.reporterId.take(8) }} → Reported: ${rep.reportedName.ifBlank { rep.reportedUserId.take(8) }}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = PrimaryForestGreen
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                            }
+                                            rep.assistanceRequestId?.takeIf { it.isNotBlank() }?.let { reqId ->
+                                                Text(
+                                                    text = "Linked Request: #${reqId.take(8)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                            }
                                             Text(text = rep.description, style = MaterialTheme.typography.bodySmall)
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
@@ -410,14 +471,36 @@ fun AdminDashboardScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                            if (rep.status == "PENDING_REVIEW") {
+                                            if (rep.status == "PENDING_REVIEW" || rep.status == "INVESTIGATING") {
                                                 Spacer(modifier = Modifier.height(10.dp))
-                                                Button(
-                                                    onClick = { viewModel.resolveReport(rep.id, "RESOLVED") },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Text("Mark Resolved", fontSize = 12.sp)
+                                                    if (rep.status == "PENDING_REVIEW") {
+                                                        OutlinedButton(
+                                                            onClick = { viewModel.resolveReport(rep.id, "INVESTIGATING") },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ) {
+                                                            Text("Investigate", fontSize = 11.sp)
+                                                        }
+                                                    }
+                                                    Button(
+                                                        onClick = { viewModel.resolveReport(rep.id, "RESOLVED") },
+                                                        modifier = Modifier.weight(1f),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
+                                                    ) {
+                                                        Text("Resolve", fontSize = 11.sp)
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = { viewModel.resolveReport(rep.id, "DISMISSED") },
+                                                        modifier = Modifier.weight(1f),
+                                                        shape = RoundedCornerShape(8.dp)
+                                                    ) {
+                                                        Text("Dismiss", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                                                    }
                                                 }
                                             }
                                         }
@@ -458,6 +541,12 @@ fun AdminDashboardScreen(
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = event.rawEventType,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(text = event.description, style = MaterialTheme.typography.bodySmall)
                                         Text(
                                             text = "Actor: ${event.actorName}",
@@ -610,88 +699,174 @@ fun AdminDashboardScreen(
         )
     }
 
-    // Private Bill Image Inspection Dialog (authenticated admin-only in-memory preview)
-    if (inspectImagesRequest != null) {
-        val targetReq = inspectImagesRequest!!
-        var selectedIndex by remember(targetReq.id) { mutableIntStateOf(0) }
-        var imageBytes by remember(targetReq.id, selectedIndex) { mutableStateOf<ByteArray?>(null) }
-        var loadingImage by remember(targetReq.id, selectedIndex) { mutableStateOf(true) }
-        var imageError by remember(targetReq.id, selectedIndex) { mutableStateOf<String?>(null) }
+    // Private Bill Document Inspection (authenticated admin-only zoomable image & PDF viewer)
+    when (val viewerState = documentViewerState) {
+        is AdminDashboardViewModel.AdminDocumentViewerState.Closed -> Unit
 
-        val activeMeta = targetReq.images.getOrNull(selectedIndex)
-        LaunchedEffect(targetReq.id, activeMeta?.id) {
-            if (activeMeta != null) {
-                loadingImage = true
-                imageError = null
-                imageBytes = null
-                viewModel.loadPrivateImage(targetReq.id, activeMeta.id) { res ->
-                    res.onSuccess { bytes -> imageBytes = bytes }
-                        .onFailure { err -> imageError = err.message ?: "Failed to load private image." }
-                    loadingImage = false
+        is AdminDashboardViewModel.AdminDocumentViewerState.LoadingList -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.closeAdminDocumentViewer() },
+                title = { Text("Loading Private Documents") },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = PrimaryForestGreen,
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = "Fetching authorized bill attachments for ${viewerState.request.institutionName}...",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.closeAdminDocumentViewer() }) { Text("Cancel") }
                 }
-            } else {
-                loadingImage = false
-            }
+            )
         }
 
-        val bitmap = remember(imageBytes) {
-            imageBytes?.let { bytes ->
-                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+        is AdminDashboardViewModel.AdminDocumentViewerState.Empty -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.closeAdminDocumentViewer() },
+                title = { Text("No Bill Documents") },
+                text = {
+                    Text(
+                        text = viewerState.message,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.closeAdminDocumentViewer() }) { Text("Close") }
+                }
+            )
+        }
+
+        is AdminDashboardViewModel.AdminDocumentViewerState.Error -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.closeAdminDocumentViewer() },
+                title = { Text("Documents Unavailable") },
+                text = {
+                    Text(
+                        text = viewerState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { viewModel.openAdminDocumentViewer(viewerState.request) },
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
+                    ) {
+                        Text("Retry")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.closeAdminDocumentViewer() }) { Text("Close") }
+                }
+            )
+        }
+
+        is AdminDashboardViewModel.AdminDocumentViewerState.Ready -> {
+            val viewerDocs = remember(viewerState.items) {
+                viewerState.items.map { ViewerDocumentItem.fromRemote(it) }
+            }
+            BillDocumentViewerDialog(
+                documents = viewerDocs,
+                initialIndex = 0,
+                onDismiss = { viewModel.closeAdminDocumentViewer() },
+                onLoadRemoteDocument = { doc ->
+                    viewModel.loadPrivateDocument(viewerState.request.id, doc.id)
+                }
+            )
+        }
+    }
+
+    // Moderation History Dialog (GET /v1/admin/requests/{id}/moderation-history)
+    if (moderationHistoryTarget != null) {
+        val targetReq = moderationHistoryTarget!!
+        var historyItems by remember(targetReq.id) { mutableStateOf<List<ModerationDecisionRecord>>(emptyList()) }
+        var historyLoading by remember(targetReq.id) { mutableStateOf(true) }
+        var historyError by remember(targetReq.id) { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(targetReq.id) {
+            historyLoading = true
+            historyError = null
+            viewModel.loadModerationHistory(targetReq.id) { res ->
+                res.onSuccess { historyItems = it }
+                    .onFailure { err -> historyError = err.message ?: "Could not load moderation history." }
+                historyLoading = false
             }
         }
 
         AlertDialog(
-            onDismissRequest = { inspectImagesRequest = null },
-            title = { Text("Private Bill Images (${targetReq.images.size})") },
+            onDismissRequest = { moderationHistoryTarget = null },
+            title = { Text("Moderation History") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (targetReq.images.size > 1) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${targetReq.institutionName} (${targetReq.billReference})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    when {
+                        historyLoading -> Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            targetReq.images.forEachIndexed { idx, _ ->
-                                FilterChip(
-                                    selected = selectedIndex == idx,
-                                    onClick = { selectedIndex = idx },
-                                    label = { Text("Image ${idx + 1}", fontSize = 11.sp) }
-                                )
-                            }
+                            CircularProgressIndicator(color = PrimaryForestGreen, modifier = Modifier.size(24.dp))
                         }
-                    }
-                    activeMeta?.let { meta ->
-                        Text(
-                            text = "${meta.filename} • ${(meta.sizeBytes / 1024).coerceAtLeast(1)} KB",
-                            style = MaterialTheme.typography.labelSmall,
+                        historyError != null -> Text(
+                            text = historyError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        historyItems.isEmpty() -> Text(
+                            text = "No moderation decisions recorded yet for this request.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            loadingImage -> CircularProgressIndicator(color = PrimaryForestGreen)
-                            imageError != null -> Text(
-                                text = imageError!!,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            bitmap != null -> Image(
-                                bitmap = bitmap,
-                                contentDescription = "Private bill image ${selectedIndex + 1}",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                            else -> Text("Unable to decode image preview.", style = MaterialTheme.typography.bodySmall)
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.heightIn(max = 280.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(historyItems, key = { it.id }) { entry ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "${entry.previousStatus.label} → ${entry.decision.label}",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = PrimaryForestGreen
+                                                )
+                                            )
+                                            Text(
+                                                text = "Moderator: ${entry.adminName} • ${Formatters.formatDateTime(entry.createdAt)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            entry.note?.takeIf { it.isNotBlank() }?.let { note ->
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(text = note, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { inspectImagesRequest = null }) { Text("Close") }
+                TextButton(onClick = { moderationHistoryTarget = null }) { Text("Close") }
             }
         )
     }

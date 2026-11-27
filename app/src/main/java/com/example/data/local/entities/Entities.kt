@@ -1,6 +1,7 @@
 package com.example.data.local.entities
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "users")
@@ -37,9 +38,11 @@ data class AssistanceRequestEntity(
     val state: String,
     val documentReference: String?,
     val imageCount: Int = 0,
+    val helperBillVisibility: Boolean = false,
     val publicVisibility: String = "FIRST_NAME_ONLY",
     val moderationStatus: String = "PENDING_REVIEW",
     val moderationNote: String? = null,
+    val moderatedAt: Long? = null,
     val verificationStatus: String,
     val assistanceStatus: String,
     val urgencyTier: String = "NORMAL",
@@ -64,10 +67,17 @@ data class ContactRequestEntity(
     val status: String,
     val createdAt: Long,
     val acceptedAt: Long?,
-    val rejectedAt: Long?
+    val rejectedAt: Long?,
+    val institutionName: String = "",
+    val beneficiaryPublicLabel: String = "",
+    val category: String = "OTHER",
+    val availableChannelsCsv: String = ""
 )
 
-@Entity(tableName = "contact_consents")
+@Entity(
+    tableName = "contact_consents",
+    indices = [Index(value = ["contactRequestId"], unique = true)]
+)
 data class ContactConsentEntity(
     @PrimaryKey val id: String,
     val contactRequestId: String,
@@ -76,7 +86,14 @@ data class ContactConsentEntity(
     val sharedContactDetail: String,
     val consentStatus: String,
     val grantedAt: Long,
-    val revokedAt: Long?
+    val revokedAt: Long?,
+    val assistanceRequestId: String = "",
+    val helperId: String = "",
+    val sharedWhatsappNumber: String? = null,
+    val sharedWhatsappUrl: String? = null,
+    val sharedEmail: String? = null,
+    val sharedInstagramUrl: String? = null,
+    val sharedFacebookUrl: String? = null
 )
 
 @Entity(tableName = "assistance_records")
@@ -93,7 +110,9 @@ data class AssistanceRecordEntity(
     val isIndependentlyDocumented: Boolean,
     val confirmationStatus: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val institutionName: String = "",
+    val beneficiaryPublicLabel: String = ""
 )
 
 @Entity(tableName = "notifications")

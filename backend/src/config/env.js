@@ -7,9 +7,27 @@ try {
 const DEV_DATABASE_URL = 'postgresql://localhost:5432/shyaam_dev';
 const DEV_JWT_ACCESS_SECRET = 'dev-only-access-secret-not-for-prod';
 const DEV_JWT_REFRESH_SECRET = 'dev-only-refresh-secret-not-for-prod';
-const ALLOWED_STORAGE_MODES = new Set(['disabled', 'local_private', 'oracle_s3']);
+const ALLOWED_STORAGE_MODES = new Set(['disabled', 'local_private', 'oracle_s3', 'cloudinary']);
 const MIN_PROD_JWT_SECRET_LENGTH = 32;
 const MIN_PROD_JWT_UNIQUE_CHARS = 8;
+const DEFAULT_CLOUDINARY_UPLOAD_PRESET = 'shyaam_bills_signed';
+const DEFAULT_CLOUDINARY_FOLDER = 'shyaam';
+
+function parseCloudinaryUrl(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'cloudinary:') return null;
+    return {
+      cloudName: decodeURIComponent(parsed.hostname || ''),
+      apiKey: decodeURIComponent(parsed.username || ''),
+      apiSecret: decodeURIComponent(parsed.password || '')
+    };
+  } catch {
+    return null;
+  }
+}
 
 function parseBoundedInt(rawValue, defaultValue, { min, max, name }) {
   if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
@@ -132,7 +150,7 @@ export function buildEnvConfig(rawEnv = process.env) {
 
   if (!ALLOWED_STORAGE_MODES.has(storageMode)) {
     errors.push(
-      `Unsupported STORAGE_MODE "${storageMode}". Allowed values: disabled, local_private, oracle_s3.`
+      `Unsupported STORAGE_MODE "${storageMode}". Allowed values: disabled, local_private, oracle_s3, cloudinary.`
     );
   }
 
@@ -142,6 +160,18 @@ export function buildEnvConfig(rawEnv = process.env) {
     bucket: (rawEnv.ORACLE_S3_BUCKET || '').trim(),
     accessKeyId: (rawEnv.ORACLE_S3_ACCESS_KEY_ID || '').trim(),
     secretAccessKey: (rawEnv.ORACLE_S3_SECRET_ACCESS_KEY || '').trim()
+  };
+
+  const parsedCloudinaryUrl = parseCloudinaryUrl(rawEnv.CLOUDINARY_URL);
+  if (rawEnv.CLOUDINARY_URL && !parsedCloudinaryUrl) {
+    errors.push('CLOUDINARY_URL must be a valid cloudinary://<api_key>:<api_secret>@<cloud_name> URI.');
+  }
+  const cloudinary = {
+    cloudName: (rawEnv.CLOUDINARY_CLOUD_NAME || parsedCloudinaryUrl?.cloudName || '').trim(),
+    apiKey: (rawEnv.CLOUDINARY_API_KEY || parsedCloudinaryUrl?.apiKey || '').trim(),
+    apiSecret: (rawEnv.CLOUDINARY_API_SECRET || parsedCloudinaryUrl?.apiSecret || '').trim(),
+    uploadPreset: (rawEnv.CLOUDINARY_UPLOAD_PRESET || DEFAULT_CLOUDINARY_UPLOAD_PRESET).trim(),
+    folder: (rawEnv.CLOUDINARY_FOLDER || DEFAULT_CLOUDINARY_FOLDER).trim().replace(/^\/+|\/+$/g, '') || DEFAULT_CLOUDINARY_FOLDER
   };
 
   if (uploadsEnabled) {
@@ -164,6 +194,20 @@ export function buildEnvConfig(rawEnv = process.env) {
       if (missingS3.length > 0) {
         errors.push(
           `STORAGE_MODE=oracle_s3 requires approved object storage credentials (missing: ${missingS3.join(', ')}).`
+        );
+      }
+    } else if (storageMode === 'cloudinary') {
+      const missingCloudinary = [
+        ['CLOUDINARY_CLOUD_NAME', cloudinary.cloudName],
+        ['CLOUDINARY_API_KEY', cloudinary.apiKey],
+        ['CLOUDINARY_API_SECRET', cloudinary.apiSecret],
+        ['CLOUDINARY_UPLOAD_PRESET', cloudinary.uploadPreset]
+      ]
+        .filter(([, val]) => isPlaceholder(val))
+        .map(([key]) => key);
+      if (missingCloudinary.length > 0) {
+        errors.push(
+          `STORAGE_MODE=cloudinary requires Cloudinary credentials and signed upload preset (missing: ${missingCloudinary.join(', ')}).`
         );
       }
     }
@@ -218,12 +262,28 @@ export function buildEnvConfig(rawEnv = process.env) {
       max: 5 * 1024 * 1024,
       name: 'MAX_UPLOAD_BYTES'
     }),
-    maxImagesPerRequest: parseBoundedInt(rawEnv.MAX_IMAGES_PER_REQUEST, 7, {
+    maxAttachmentsPerRequest: parseBoundedInt(rawEnv.MAX_ATTACHMENTS_PER_REQUEST, 4, {
       min: 1,
-      max: 7,
+      max: 4,
+      name: 'MAX_ATTACHMENTS_PER_REQUEST'
+    }),
+    maxImagesPerRequest: parseBoundedInt(rawEnv.MAX_IMAGES_PER_REQUEST, 3, {
+      min: 1,
+      max: 3,
       name: 'MAX_IMAGES_PER_REQUEST'
     }),
+    maxPdfsPerRequest: parseBoundedInt(rawEnv.MAX_PDFS_PER_REQUEST, 1, {
+      min: 1,
+      max: 1,
+      name: 'MAX_PDFS_PER_REQUEST'
+    }),
+    maxPdfPages: parseBoundedInt(rawEnv.MAX_PDF_PAGES, 10, {
+      min: 1,
+      max: 10,
+      name: 'MAX_PDF_PAGES'
+    }),
     oracleS3,
+    cloudinary,
     admob: {
       rewardedBoostEnabled: rawEnv.ADMOB_REWARDED_BOOST_ENABLED === 'true',
       liveAdsEnabled: rawEnv.ADMOB_LIVE_ADS_ENABLED === 'true',

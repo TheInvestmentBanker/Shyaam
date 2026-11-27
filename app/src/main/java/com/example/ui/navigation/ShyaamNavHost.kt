@@ -35,6 +35,7 @@ fun ShyaamNavHost(
     modifier: Modifier = Modifier
 ) {
     val currentUser by mainViewModel.currentUser.collectAsState()
+    val isSessionInitialized by container.isSessionInitialized.collectAsState()
 
     NavHost(
         navController = navController,
@@ -44,6 +45,7 @@ fun ShyaamNavHost(
         // Splash
         composable(Screen.Splash.route) {
             SplashScreen(
+                isSessionInitialized = isSessionInitialized,
                 onSplashFinished = {
                     val prefs = mainViewModel.preferences.value
                     if (prefs.hasCompletedWelcome || prefs.isLoggedIn) {
@@ -83,7 +85,8 @@ fun ShyaamNavHost(
                     activityViewModel.refreshAll()
                     profileViewModel.refreshProfileAndAchievements()
                     navController.navigate(Screen.Main.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
                     }
                 },
                 onNavigateBack = { navController.popBackStack() },
@@ -105,7 +108,8 @@ fun ShyaamNavHost(
                     activityViewModel.refreshAll()
                     profileViewModel.refreshProfileAndAchievements()
                     navController.navigate(Screen.Main.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
                     }
                 },
                 onLoginClick = {
@@ -155,7 +159,8 @@ fun ShyaamNavHost(
                 onLogout = {
                     mainViewModel.logout {
                         navController.navigate(Screen.Welcome.route) {
-                            popUpTo(Screen.Main.route) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
                         }
                     }
                 }

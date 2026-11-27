@@ -9,6 +9,7 @@ import { AppError, asyncHandler } from '../../middleware/errorHandler.js';
 import { formatUserSelf } from '../../utils/mappers.js';
 import { recordAuditEvent } from '../../services/auditService.js';
 import { deletePrivateDocument } from '../../services/storageService.js';
+import { resolveLiveAdminRoleForRow } from '../../services/configService.js';
 
 const router = express.Router();
 
@@ -71,7 +72,9 @@ export const authSchemas = {
 
 async function issueSession(user, deviceInfo = null, dbClient = null) {
   const exec = dbClient ? (sql, params) => dbClient.query(sql, params) : query;
-  const accessToken = signAccessToken(user);
+  const adminRole = await resolveLiveAdminRoleForRow(user);
+  const enrichedUser = { ...user, adminRole, admin_role: adminRole };
+  const accessToken = signAccessToken(enrichedUser);
   const rawRefreshToken = generateOpaqueToken(40);
   const refreshHash = sha256Hex(rawRefreshToken);
   const expiresAt = new Date(Date.now() + env.jwtRefreshExpiresDays * 24 * 60 * 60 * 1000);
@@ -85,7 +88,7 @@ async function issueSession(user, deviceInfo = null, dbClient = null) {
   return {
     accessToken,
     refreshToken: rawRefreshToken,
-    user: formatUserSelf(user)
+    user: formatUserSelf(enrichedUser, adminRole)
   };
 }
 
@@ -376,7 +379,11 @@ router.delete('/me', requireAuth, asyncHandler(async (req, res) => {
 
   const ownedDocs = await withTransaction(async (client) => {
     const docsRes = await client.query(
-      `SELECT id, storage_provider, storage_key FROM documents WHERE owner_id = $1`,
+      `SELECT id, storage_provider, storage_key, attachment_kind,
+              cloudinary_resource_type, cloudinary_delivery_type,
+              cloudinary_master_key, cloudinary_display_key, cloudinary_thumbnail_key
+       FROM documents
+       WHERE owner_id = $1`,
       [req.user.id]
     );
     await client.query(
@@ -428,7 +435,13 @@ router.delete('/me', requireAuth, asyncHandler(async (req, res) => {
   for (const doc of ownedDocs) {
     await deletePrivateDocument({
       storageProvider: doc.storage_provider,
-      storageKey: doc.storage_key
+      storageKey: doc.storage_key,
+      attachmentKind: doc.attachment_kind,
+      cloudinaryResourceType: doc.cloudinary_resource_type,
+      cloudinaryDeliveryType: doc.cloudinary_delivery_type,
+      cloudinaryMasterKey: doc.cloudinary_master_key,
+      cloudinaryDisplayKey: doc.cloudinary_display_key,
+      cloudinaryThumbnailKey: doc.cloudinary_thumbnail_key
     });
   }
 

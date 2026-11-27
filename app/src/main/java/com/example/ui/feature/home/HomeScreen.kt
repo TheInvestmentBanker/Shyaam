@@ -35,6 +35,7 @@ import com.example.domain.model.AssistanceStatus
 import com.example.domain.model.ContactRequest
 import com.example.domain.model.ContactRequestStatus
 import com.example.domain.model.HallOfFameItem
+import com.example.domain.model.ModerationStatus
 import com.example.domain.model.UrgencyTier
 import com.example.domain.model.User
 import com.example.ui.components.AssistanceCard
@@ -74,13 +75,14 @@ fun HomeScreen(
             AssistanceStatus.CONTACT_REQUESTED,
             AssistanceStatus.CONNECTED,
             AssistanceStatus.ASSISTANCE_IN_PROGRESS,
-            AssistanceStatus.SUBMITTED,
-            AssistanceStatus.UNDER_REVIEW
+            AssistanceStatus.HELP_REPORTED
         )
     }
 
     val availableRequests = remember(allRequests) {
-        allRequests.filter { it.assistanceStatus in openStatuses }
+        allRequests.filter {
+            it.moderationStatus == ModerationStatus.APPROVED && it.assistanceStatus in openStatuses
+        }
             .sortedWith(compareByDescending<AssistanceRequest> { it.urgencyScore }.thenBy { it.dueDate })
     }
     val urgentRequests = remember(availableRequests) {

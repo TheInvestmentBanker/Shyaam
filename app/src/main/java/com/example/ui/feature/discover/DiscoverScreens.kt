@@ -1,9 +1,6 @@
 package com.example.ui.feature.discover
 
 import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -13,13 +10,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lock
@@ -32,9 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,25 +45,36 @@ import com.example.ads.FeedAdPlacer
 import com.example.ads.FeedSlot
 import com.example.ads.ShyaamNativeAdCard
 import com.example.ads.UrgencyBoostPromptDialog
-import com.example.data.remote.DocumentUploadHelper
-import com.example.data.remote.PreparedDocument
 import com.example.domain.model.AssistanceCategory
 import com.example.domain.model.AssistanceStatus
+import com.example.domain.model.BeneficiaryRelationFormat
+import com.example.domain.model.ConsentStatus
+import com.example.domain.model.ContactRequestStatus
+import com.example.domain.model.ModerationStatus
+import com.example.domain.model.PublicVisibility
 import com.example.domain.model.ReportCategory
+import com.example.domain.model.RequestContactPreferences
+import com.example.domain.model.RequestImageMeta
+import com.example.domain.model.RequestLifecyclePolicy
 import com.example.domain.model.UrgencyTier
 import com.example.domain.model.User
+import com.example.domain.model.UserRole
 import com.example.ui.components.AssistanceCard
+import com.example.ui.components.BillDocumentViewerDialog
 import com.example.ui.components.CategoryChip
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.HelperContactPanel
 import com.example.ui.components.ModerationStatusBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.UrgencyBadge
 import com.example.ui.components.VerificationBadge
+import com.example.ui.components.ViewerDocumentItem
 import com.example.ui.theme.PrimaryForestGreen
 import com.example.ui.theme.SecondaryMint
 import com.example.ui.theme.StatusError
 import com.example.ui.viewmodels.DiscoverViewModel
 import com.example.ui.viewmodels.RequestDetailViewModel
+import com.example.util.ContactActionHelper
 import com.example.util.Formatters
 import kotlinx.coroutines.launch
 
@@ -373,46 +386,44 @@ fun AssistanceDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val request by viewModel.request.collectAsState()
+    val myContactRequest by viewModel.myContactRequest.collectAsState()
+    val myContactConsent by viewModel.myContactConsent.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val loadError by viewModel.loadError.collectAsState()
     val offerResult by viewModel.offerHelpResult.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val boostEligibility by viewModel.boostEligibility.collectAsState()
+    val attachmentsState by viewModel.attachmentsState.collectAsState()
+    val attachmentActionBusy by viewModel.attachmentActionBusy.collectAsState()
+    val attachmentActionNotice by viewModel.attachmentActionNotice.collectAsState()
+    val isRefreshingSharedContact by viewModel.isRefreshingSharedContact.collectAsState()
+    val sharedContactRefreshError by viewModel.sharedContactRefreshError.collectAsState()
+    val ownContactPreferences by viewModel.ownContactPreferences.collectAsState()
+    val isLoadingOwnContactPrefs by viewModel.isLoadingOwnContactPreferences.collectAsState()
+    val billVisibilityUpdating by viewModel.billVisibilityUpdating.collectAsState()
+    val moderationHistory by viewModel.moderationHistory.collectAsState()
     val adConfig by adManager.remoteConfig.collectAsState()
 
     val context = LocalContext.current
     val activity = context as? Activity
+    val clipboardManager = LocalClipboardManager.current
     var showOfferSheet by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
     var showBoostDialog by remember { mutableStateOf(false) }
-    var introMessage by remember { mutableStateOf("Namaste, I would like to help settle this bill directly.") }
+    var viewerPayload by remember { mutableStateOf<Pair<List<ViewerDocumentItem>, Int>?>(null) }
+    var deleteAttachmentTarget by remember { mutableStateOf<RequestImageMeta?>(null) }
+    var introMessage by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val additionalImagesPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(DocumentUploadHelper.MAX_IMAGES_PER_REQUEST)
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            val prepared = mutableListOf<PreparedDocument>()
-            var firstErr: String? = null
-            for (uri in uris) {
-                DocumentUploadHelper.prepareFromUri(context, uri)
-                    .onSuccess { prepared.add(it) }
-                    .onFailure { err -> if (firstErr == null) firstErr = err.message }
-            }
-            if (prepared.isNotEmpty()) {
-                viewModel.uploadAdditionalImages(prepared)
-            } else if (firstErr != null) {
-                scope.launch { snackbarHostState.showSnackbar(firstErr!!) }
-            }
-        }
-    }
-
-    // Suppress disruptive ads whenever user is submitting an offer or filing a safety report
-    DisposableEffect(showOfferSheet, showReportDialog) {
-        adManager.setProtectedFlowActive(showOfferSheet || showReportDialog)
+    // Suppress disruptive ads whenever user is in a protected flow or inspecting bill documents
+    DisposableEffect(showOfferSheet, showReportDialog, showEditDialog, viewerPayload, deleteAttachmentTarget) {
+        adManager.setProtectedFlowActive(
+            showOfferSheet || showReportDialog || showEditDialog || viewerPayload != null || deleteAttachmentTarget != null
+        )
         onDispose { adManager.setProtectedFlowActive(false) }
     }
 
@@ -430,13 +441,14 @@ fun AssistanceDetailScreen(
         }
     }
 
+    val viewerIsAdmin = currentUser?.userRoles?.contains(UserRole.ADMIN) == true
     val isOwnRequest = currentUser != null && request?.beneficiaryId == currentUser.id
-    val isClosed = request?.assistanceStatus in setOf(
-        AssistanceStatus.CLOSED,
-        AssistanceStatus.WITHDRAWN,
-        AssistanceStatus.MUTUALLY_CONFIRMED,
-        AssistanceStatus.DOCUMENTED
-    )
+    val isTerminal = request?.let { RequestLifecyclePolicy.isTerminal(it) } == true
+    val canOwnerEdit = request?.let { RequestLifecyclePolicy.canOwnerEditRequest(it, currentUser?.id) } == true
+    val canOwnerManageAttachments = request?.let { RequestLifecyclePolicy.canOwnerManageAttachments(it, currentUser?.id) } == true
+    val canViewBillDocuments = request?.let {
+        RequestLifecyclePolicy.canViewerAccessBillDocumentsUi(it, currentUser?.id, viewerIsAdmin)
+    } == true
 
     Scaffold(
         modifier = modifier.testTag("assistance_detail_screen"),
@@ -463,7 +475,8 @@ fun AssistanceDetailScreen(
             )
         },
         bottomBar = {
-            if (request != null && !isClosed) {
+            val activeReq = request
+            if (activeReq != null && !isTerminal) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     tonalElevation = 8.dp,
@@ -500,24 +513,70 @@ fun AssistanceDetailScreen(
                                 }
                             }
                         } else {
-                            Button(
-                                onClick = {
-                                    if (currentUser == null) onNavigateToLogin() else showOfferSheet = true
-                                },
-                                modifier = Modifier
-                                    .testTag("btn_offer_help")
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
-                            ) {
-                                Icon(imageVector = Icons.Default.Send, contentDescription = null, tint = Color.White)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (currentUser == null) "SIGN IN TO OFFER HELP" else "OFFER HELP",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
-                                )
+                            val existingOffer = myContactRequest
+                            when {
+                                existingOffer?.status == ContactRequestStatus.PENDING -> {
+                                    OutlinedButton(
+                                        onClick = { viewModel.cancelMyOffer(existingOffer.id) },
+                                        enabled = !isSubmitting,
+                                        modifier = Modifier
+                                            .testTag("btn_cancel_pending_offer")
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 52.dp),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isSubmitting) "Cancelling..." else "CANCEL PENDING HELP OFFER",
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                existingOffer?.status == ContactRequestStatus.ACCEPTED -> {
+                                    val statusLabel = when (myContactConsent?.consentStatus) {
+                                        ConsentStatus.GRANTED -> "OFFER ACCEPTED — USE CONTACT ACTIONS ABOVE"
+                                        ConsentStatus.REVOKED -> "CONTACT CONSENT REVOKED BY BENEFICIARY"
+                                        else -> "OFFER ACCEPTED — AWAITING SHARED CONTACT"
+                                    }
+                                    Button(
+                                        onClick = {},
+                                        enabled = false,
+                                        modifier = Modifier
+                                            .testTag("btn_offer_accepted_status")
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 52.dp),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(
+                                            text = statusLabel,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                                activeReq.moderationStatus == ModerationStatus.APPROVED &&
+                                    (currentUser == null || RequestLifecyclePolicy.canHelperOfferHelp(activeReq, currentUser.id)) -> {
+                                    Button(
+                                        onClick = {
+                                            if (currentUser == null) onNavigateToLogin() else showOfferSheet = true
+                                        },
+                                        enabled = !isSubmitting,
+                                        modifier = Modifier
+                                            .testTag("btn_offer_help")
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 52.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
+                                    ) {
+                                        Icon(imageVector = Icons.Default.Send, contentDescription = null, tint = Color.White)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (currentUser == null) "SIGN IN TO OFFER HELP" else "OFFER HELP",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -638,8 +697,16 @@ fun AssistanceDetailScreen(
                     boostActive = req.boostActive
                 )
 
-                // Optional Rewarded Urgency Boost banner for the request owner (strictly when server-eligible & feature enabled)
-                if (isOwnRequest && boostEligibility?.eligible == true && adConfig.rewardedUrgencyBoostEnabled) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                RequestLifecycleBanner(
+                    request = req,
+                    isOwnRequest = isOwnRequest,
+                    viewerIsAdmin = viewerIsAdmin
+                )
+
+                // Optional Rewarded Urgency Boost banner for the request owner (strictly when active, server-eligible & enabled)
+                if (isOwnRequest && !isTerminal && boostEligibility?.eligible == true && adConfig.rewardedUrgencyBoostEnabled) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Card(
                         modifier = Modifier
@@ -731,7 +798,11 @@ fun AssistanceDetailScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Institution Details
+                val parsedDescription = remember(req.description) {
+                    BeneficiaryRelationFormat.parse(req.description)
+                }
+
+                // Institution Details & Request Timeline
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -746,12 +817,18 @@ fun AssistanceDetailScreen(
                         DetailRow("Institution / Biller:", req.institutionName)
                         DetailRow("Account / Reference:", req.billReference)
                         DetailRow("Beneficiary Name:", req.beneficiaryDisplayName)
+                        parsedDescription.relationSummary?.let { relation ->
+                            DetailRow("On Behalf Of:", relation)
+                        }
                         DetailRow("Submission Date:", Formatters.formatDate(req.createdAt))
-                        if (req.imageCount > 0 || req.documentReference != null) {
+                        if (req.amountConfirmedSoFar > 0.0) {
+                            DetailRow("Confirmed So Far:", Formatters.formatInr(req.amountConfirmedSoFar))
+                        }
+                        if (canViewBillDocuments && (req.imageCount > 0 || req.documentReference != null)) {
                             val imgLabel = if (req.imageCount > 0) {
-                                "${req.imageCount} / ${DocumentUploadHelper.MAX_IMAGES_PER_REQUEST} private bill image(s) (moderator review only)"
+                                "${req.imageCount} attachment(s) (inspect below)"
                             } else {
-                                "Attached (private, moderator review only)"
+                                "Attached (inspect below)"
                             }
                             DetailRow("Supporting Bill:", imgLabel)
                         }
@@ -772,32 +849,150 @@ fun AssistanceDetailScreen(
                                 )
                                 ModerationStatusBadge(status = req.moderationStatus)
                             }
+                            DetailRow("Last Updated:", Formatters.formatDateTime(req.updatedAt))
+                            req.moderatedAt?.let { moderatedTs ->
+                                DetailRow("Last Reviewed:", Formatters.formatDateTime(moderatedTs))
+                            }
                             req.moderationNote?.takeIf { it.isNotBlank() }?.let { note ->
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Moderator Note: $note",
+                                    text = "Moderator Feedback: $note",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = PrimaryForestGreen
                                 )
                             }
-                            if (!isClosed && req.imageCount < DocumentUploadHelper.MAX_IMAGES_PER_REQUEST) {
+                            if (moderationHistory.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Moderation History (${moderationHistory.size})",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                moderationHistory.take(5).forEach { entry ->
+                                    Text(
+                                        text = "${entry.previousStatus.name} -> ${entry.decision.name} • ${Formatters.formatDateTime(entry.createdAt)}" +
+                                            (entry.note?.takeIf { it.isNotBlank() }?.let { "\nNote: $it" } ?: ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            if (canOwnerEdit) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedButton(
                                     onClick = {
-                                        additionalImagesPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
+                                        viewModel.refreshOwnContactPreferences()
+                                        showEditDialog = true
                                     },
                                     enabled = !isSubmitting,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("btn_detail_add_bill_images"),
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_edit_resubmit_request"),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Icon(imageVector = Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Attach Bill Images (${req.imageCount}/${DocumentUploadHelper.MAX_IMAGES_PER_REQUEST})")
+                                    Text(
+                                        when (req.moderationStatus) {
+                                            ModerationStatus.NEEDS_CHANGES -> "Edit & Resubmit for Review"
+                                            ModerationStatus.APPROVED -> "Edit Request & Contact Details"
+                                            else -> "Edit Request Details"
+                                        }
+                                    )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Beneficiary-controlled helper bill visibility preference (strictly owner-only control)
+                if (isOwnRequest) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HelperBillVisibilityCard(
+                        request = req,
+                        isUpdating = billVisibilityUpdating,
+                        onSetVisibility = viewModel::setHelperBillVisibility
+                    )
+                }
+
+                // Supporting Bill Documents (strictly hidden from helpers for non-approved/terminal states;
+                // actual document access always enforces backend authorization)
+                if (canViewBillDocuments && attachmentsState !is RequestDetailViewModel.AttachmentsUiState.Hidden) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    RequestBillDocumentsSection(
+                        attachmentsState = attachmentsState,
+                        canOwnerManageAttachments = canOwnerManageAttachments,
+                        isBusy = attachmentActionBusy,
+                        actionNotice = attachmentActionNotice,
+                        onClearNotice = viewModel::clearAttachmentNotice,
+                        onRefresh = viewModel::refreshAttachments,
+                        onAddPreparedAttachments = viewModel::uploadAdditionalAttachments,
+                        onRequestDeleteAttachment = { meta -> deleteAttachmentTarget = meta },
+                        onLoadRemoteDocument = { imageId -> viewModel.downloadPrivateDocument(imageId) },
+                        onLoadRemoteThumbnail = { imageId -> viewModel.downloadPrivateDocument(imageId, variant = "thumbnail") },
+                        onOpenViewer = { items, index ->
+                            viewerPayload = items.map { ViewerDocumentItem.fromRemote(it) } to index
+                        }
+                    )
+                }
+
+                // Helper's existing contact offer status & authorized one-tap contact panel
+                if (!isOwnRequest && myContactRequest != null) {
+                    val offer = myContactRequest!!
+                    val consent = myContactConsent
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_my_help_offer_status"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, PrimaryForestGreen.copy(alpha = 0.4f))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Your Help Offer (${offer.status.name})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = PrimaryForestGreen
+                            )
+                            if (offer.introductionMessage.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Your Note: \"${offer.introductionMessage}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (offer.status == ContactRequestStatus.ACCEPTED) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                HelperContactPanel(
+                                    consent = consent,
+                                    onUserMessage = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
+                                    onRefreshAccess = { viewModel.refreshAuthorizedSharedContact(offer.id) },
+                                    isRefreshing = isRefreshingSharedContact,
+                                    refreshError = sharedContactRefreshError
+                                )
+                            } else if (offer.status == ContactRequestStatus.PENDING) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Awaiting beneficiary review. No contact information is disclosed unless they accept your offer and explicitly choose which contact details to share.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (offer.status == ContactRequestStatus.REJECTED) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "The beneficiary declined this offer. No contact details were shared.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -818,7 +1013,7 @@ fun AssistanceDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = req.description,
+                            text = parsedDescription.body,
                             style = MaterialTheme.typography.bodyMedium,
                             lineHeight = 22.sp
                         )
@@ -921,7 +1116,7 @@ fun AssistanceDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "1. Your offer will be sent to the beneficiary for review.\n2. No contact info is disclosed until they explicitly accept.\n3. The beneficiary decides whether to share WhatsApp, Phone, or Email.",
+                            text = "1. Your offer will be sent to the beneficiary for review.\n2. Accepting an offer does not automatically reveal contact details.\n3. The beneficiary explicitly chooses which contact methods (WhatsApp, Email, Instagram, or Facebook) to share with you.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 16.sp
                         )
@@ -930,10 +1125,21 @@ fun AssistanceDetailScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val trimmedIntro = introMessage.trim()
+                val introTooLong = trimmedIntro.length > 1000
+
                 OutlinedTextField(
                     value = introMessage,
-                    onValueChange = { introMessage = it },
-                    label = { Text("Introductory Note (Optional)") },
+                    onValueChange = { if (it.length <= 1000) introMessage = it },
+                    label = { Text("Short Introductory Note (Optional)") },
+                    placeholder = { Text("e.g. Namaste, I would like to help settle this bill directly.") },
+                    supportingText = {
+                        Text(
+                            if (introTooLong) "Keep your note under 1000 characters."
+                            else "Optional (${trimmedIntro.length}/1000). You can send your offer with or without a message."
+                        )
+                    },
+                    isError = introTooLong,
                     modifier = Modifier.fillMaxWidth().testTag("input_offer_intro"),
                     minLines = 2,
                     maxLines = 4
@@ -943,10 +1149,10 @@ fun AssistanceDetailScreen(
 
                 Button(
                     onClick = {
-                        viewModel.offerHelp(introMessage)
+                        viewModel.offerHelp(trimmedIntro)
                         showOfferSheet = false
                     },
-                    enabled = !isSubmitting,
+                    enabled = !isSubmitting && !introTooLong,
                     modifier = Modifier
                         .testTag("btn_confirm_offer_help")
                         .fillMaxWidth()
@@ -988,7 +1194,10 @@ fun AssistanceDetailScreen(
                     OutlinedTextField(
                         value = reportDesc,
                         onValueChange = { reportDesc = it },
-                        label = { Text("Description of suspicious activity") },
+                        label = { Text("Description of suspicious activity (min. 10 chars)") },
+                        supportingText = if (reportDesc.isNotBlank() && reportDesc.trim().length < 10) {
+                            { Text("Please enter at least 10 characters (${reportDesc.trim().length}/10).") }
+                        } else null,
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -997,13 +1206,13 @@ fun AssistanceDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (reportDesc.trim().length >= 5) {
+                        if (reportDesc.trim().length >= 10) {
                             viewModel.reportRequest(reportCategory, reportDesc.trim()) {
                                 showReportDialog = false
                             }
                         }
                     },
-                    enabled = reportDesc.trim().length >= 5
+                    enabled = reportDesc.trim().length >= 10
                 ) {
                     Text("Submit Report")
                 }
@@ -1013,6 +1222,328 @@ fun AssistanceDetailScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    // Edit & Resubmit Own Request Dialog (permitted while request is non-terminal, including APPROVED requests)
+    if (showEditDialog && request != null && canOwnerEdit) {
+        val currentReq = request!!
+        var editInstitution by remember(currentReq.id) { mutableStateOf(currentReq.institutionName) }
+        var editOutstanding by remember(currentReq.id) { mutableStateOf(currentReq.outstandingAmount.toInt().toString()) }
+        var changeDueDate by remember(currentReq.id) { mutableStateOf(false) }
+        val initialDaysEstimate = ((currentReq.dueDate - System.currentTimeMillis() + 43_200_000L) / 86_400_000L)
+            .coerceIn(0L, 365L)
+        var editDueDays by remember(currentReq.id) { mutableStateOf(initialDaysEstimate.toString()) }
+        var editCity by remember(currentReq.id) { mutableStateOf(currentReq.city) }
+        var editState by remember(currentReq.id) { mutableStateOf(currentReq.state) }
+        var editDescription by remember(currentReq.id) { mutableStateOf(currentReq.description) }
+        var editVisibility by remember(currentReq.id) { mutableStateOf(currentReq.publicVisibility) }
+
+        var editWhatsapp by remember(currentReq.id, ownContactPreferences) {
+            mutableStateOf(ownContactPreferences?.whatsappNumber.orEmpty())
+        }
+        var editAltEmail by remember(currentReq.id, ownContactPreferences) {
+            mutableStateOf(ownContactPreferences?.alternativeEmail.orEmpty())
+        }
+        var editInstagram by remember(currentReq.id, ownContactPreferences) {
+            mutableStateOf(ownContactPreferences?.instagramUrl.orEmpty())
+        }
+        var editFacebook by remember(currentReq.id, ownContactPreferences) {
+            mutableStateOf(ownContactPreferences?.facebookUrl.orEmpty())
+        }
+        var contactFieldsEdited by remember(currentReq.id) { mutableStateOf(false) }
+        var editValidationError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!isSubmitting) showEditDialog = false },
+            title = {
+                Text(
+                    when (currentReq.moderationStatus) {
+                        ModerationStatus.NEEDS_CHANGES -> "Edit & Resubmit Request"
+                        ModerationStatus.APPROVED -> "Edit Request & Contact Details"
+                        else -> "Edit Request Details"
+                    }
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (currentReq.moderationStatus == ModerationStatus.APPROVED) {
+                            "Updating description, city/state, or private contact details keeps your request live. Changing institution, outstanding amount, or due date triggers a quick moderation re-review."
+                        } else {
+                            "Update bill or private contact details below. Supporting bill attachments can be managed in the Supporting Bill Documents section."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = editInstitution,
+                        onValueChange = { editInstitution = it; editValidationError = null },
+                        label = { Text("Institution / Biller") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_institution")
+                    )
+                    OutlinedTextField(
+                        value = editOutstanding,
+                        onValueChange = { editOutstanding = it; editValidationError = null },
+                        label = { Text("Outstanding (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_outstanding")
+                    )
+                    // Due Date Preservation: exact timestamp preserved unless user explicitly opts to change it
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Current Due Date: ${Formatters.formatDateTime(currentReq.dueDate)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Checkbox(
+                                    checked = changeDueDate,
+                                    onCheckedChange = { checked ->
+                                        changeDueDate = checked
+                                        editValidationError = null
+                                    },
+                                    modifier = Modifier.testTag("checkbox_edit_change_due_date")
+                                )
+                                Text(
+                                    text = if (changeDueDate) "Set new due date" else "Keep exact due date unchanged",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (changeDueDate) {
+                                OutlinedTextField(
+                                    value = editDueDays,
+                                    onValueChange = { editDueDays = it; editValidationError = null },
+                                    label = { Text("New due within (days from now)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("input_edit_due_days")
+                                )
+                                val previewDays = editDueDays.toLongOrNull()
+                                if (previewDays != null && previewDays in 0L..365L) {
+                                    val previewTs = System.currentTimeMillis() + previewDays * 86_400_000L
+                                    Text(
+                                        text = "New Due Date Preview: ${Formatters.formatDateTime(previewTs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PrimaryForestGreen
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = editCity,
+                            onValueChange = { editCity = it; editValidationError = null },
+                            label = { Text("City") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editState,
+                            onValueChange = { editState = it; editValidationError = null },
+                            label = { Text("State") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = editDescription,
+                        onValueChange = { editDescription = it; editValidationError = null },
+                        label = { Text("Explanation of Need (min. 15 chars)") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_description")
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PublicVisibility.entries.forEach { vis ->
+                            FilterChip(
+                                selected = editVisibility == vis,
+                                onClick = { editVisibility = vis },
+                                label = { Text(vis.name.replace('_', ' '), fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = "Private Contact Preferences (Consent-Gated)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = PrimaryForestGreen
+                    )
+                    if (isLoadingOwnContactPrefs && ownContactPreferences == null) {
+                        Text(
+                            text = "Loading saved private contact preferences...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedTextField(
+                        value = editWhatsapp,
+                        onValueChange = { editWhatsapp = it; contactFieldsEdited = true; editValidationError = null },
+                        label = { Text("WhatsApp (+country code)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_contact_whatsapp")
+                    )
+                    OutlinedTextField(
+                        value = editAltEmail,
+                        onValueChange = { editAltEmail = it; contactFieldsEdited = true; editValidationError = null },
+                        label = { Text("Alternative Email") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_contact_email")
+                    )
+                    OutlinedTextField(
+                        value = editInstagram,
+                        onValueChange = { editInstagram = it; contactFieldsEdited = true; editValidationError = null },
+                        label = { Text("Instagram (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_contact_instagram")
+                    )
+                    OutlinedTextField(
+                        value = editFacebook,
+                        onValueChange = { editFacebook = it; contactFieldsEdited = true; editValidationError = null },
+                        label = { Text("Facebook (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("input_edit_contact_facebook")
+                    )
+
+                    if (editValidationError != null) {
+                        Text(
+                            text = editValidationError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSubmitting,
+                    onClick = {
+                        val amt = editOutstanding.toDoubleOrNull() ?: 0.0
+                        val days = if (changeDueDate) editDueDays.toLongOrNull() else null
+                        val updatedDueDateMs = if (changeDueDate && days != null) {
+                            System.currentTimeMillis() + (days * 86_400_000L)
+                        } else {
+                            null
+                        }
+                        val hasAnyContactInput = editWhatsapp.isNotBlank() ||
+                            editAltEmail.isNotBlank() ||
+                            editInstagram.isNotBlank() ||
+                            editFacebook.isNotBlank()
+                        val validatedPrefs: RequestContactPreferences? =
+                            if (contactFieldsEdited || ownContactPreferences != null || hasAnyContactInput) {
+                                val res = ContactActionHelper.validatePreferredContactDetails(
+                                    whatsappRaw = editWhatsapp,
+                                    alternativeEmailRaw = editAltEmail,
+                                    instagramRaw = editInstagram,
+                                    facebookRaw = editFacebook
+                                )
+                                if (res.isFailure) {
+                                    editValidationError = res.exceptionOrNull()?.message
+                                        ?: "Provide a valid WhatsApp number or alternative email."
+                                    return@Button
+                                }
+                                res.getOrNull()
+                            } else {
+                                null
+                            }
+                        when {
+                            editInstitution.trim().length < 2 ->
+                                editValidationError = "Institution name must be at least 2 characters."
+                            amt <= 0.0 || amt > currentReq.billAmount ->
+                                editValidationError = "Outstanding amount must be between ₹1 and total bill (${Formatters.formatInr(currentReq.billAmount)})."
+                            changeDueDate && (days == null || days !in 0L..365L) ->
+                                editValidationError = "Due days must be between 0 and 365."
+                            editCity.isBlank() || editState.isBlank() ->
+                                editValidationError = "City and state are required."
+                            editDescription.trim().length < 15 ->
+                                editValidationError = "Description must be at least 15 characters."
+                            else -> {
+                                viewModel.updateOwnRequestDetails(
+                                    institutionName = editInstitution,
+                                    outstandingAmount = amt,
+                                    updatedDueDateMs = updatedDueDateMs,
+                                    city = editCity,
+                                    state = editState,
+                                    description = editDescription,
+                                    publicVisibility = editVisibility,
+                                    contactPreferences = validatedPrefs
+                                ) {
+                                    showEditDialog = false
+                                }
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
+                    modifier = Modifier.testTag("btn_confirm_edit_request")
+                ) {
+                    Text(if (isSubmitting) "Saving..." else "Save Changes")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isSubmitting,
+                    onClick = { showEditDialog = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Confirm Deletion of Own Bill Attachment
+    val targetToDelete = deleteAttachmentTarget
+    if (targetToDelete != null && canOwnerManageAttachments) {
+        AlertDialog(
+            onDismissRequest = { deleteAttachmentTarget = null },
+            title = { Text("Remove Bill Attachment?") },
+            text = {
+                Text(
+                    text = "Remove \"${targetToDelete.filename}\" from this assistance request? You can upload a replacement while the request remains editable.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteAttachment(targetToDelete.id)
+                        deleteAttachmentTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("btn_confirm_delete_attachment")
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteAttachmentTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Full-screen View-Only Bill Document Viewer (images with zoom/pan + native PdfRenderer PDFs)
+    val activeViewer = viewerPayload
+    if (activeViewer != null) {
+        BillDocumentViewerDialog(
+            documents = activeViewer.first,
+            initialIndex = activeViewer.second,
+            onDismiss = { viewerPayload = null },
+            onLoadRemoteDocument = { doc -> viewModel.downloadPrivateDocument(doc.id) }
         )
     }
 }

@@ -2,12 +2,15 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { query } from '../db/pool.js';
 import { AppError } from './errorHandler.js';
+import { hasAdminPermission } from '../utils/adminRbac.js';
+import { resolveLiveAdminRoleForRow } from '../services/configService.js';
 
 export function signAccessToken(user) {
   return jwt.sign(
     {
       sub: user.id,
-      isAdmin: Boolean(user.is_admin)
+      isAdmin: Boolean(user.is_admin),
+      ...(user.adminRole ? { adminRole: user.adminRole } : {})
     },
     env.jwtAccessSecret,
     { expiresIn: env.jwtAccessExpiresIn }
@@ -49,6 +52,8 @@ async function resolveUserFromRequest(req) {
   if (user.account_status === 'SUSPENDED') {
     throw new AppError(403, 'ACCOUNT_SUSPENDED', 'Your account has been suspended. Contact support for review.');
   }
+  user.adminRole = await resolveLiveAdminRoleForRow(user);
+  user.admin_role = user.adminRole;
   return user;
 }
 
@@ -94,4 +99,41 @@ export async function requireAdmin(req, _res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+export function requireAdminPermission(permission) {
+  return (req, _res, next) => {
+    if (!req.user?.is_admin) {
+      return next(new AppError(403, 'ADMIN_REQUIRED', 'Administrator privileges are required.'));
+    }
+    if (!hasAdminPermission(req.user.adminRole, permission)) {
+      return next(
+        new AppError(
+          403,
+          'ADMIN_FORBIDDEN',
+          `Your administrator role (${req.user.adminRole || 'UNKNOWN'}) does not permit this operation.`
+        )
+      );
+    }
+    return next();
+  };
+}
+
+export function requireAdminRole(...allowedRoles) {
+  const allowedSet = new Set(allowedRoles);
+  return (req, _res, next) => {
+    if (!req.user?.is_admin) {
+      return next(new AppError(403, 'ADMIN_REQUIRED', 'Administrator privileges are required.'));
+    }
+    if (!allowedSet.has(req.user.adminRole)) {
+      return next(
+        new AppError(
+          403,
+          'ADMIN_FORBIDDEN',
+          `Administrator role ${allowedRoles.join(' or ')} is required for this action.`
+        )
+      );
+    }
+    return next();
+  };
 }

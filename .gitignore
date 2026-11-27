@@ -44,3 +44,13 @@ service-account*.json
 
 # Local IDE files
 .vscode/
+
+# Next.js Admin Web build outputs
+**/.next/
+admin-web/out/
+**/*.tsbuildinfo
+
+# Local private document storage & verification outputs
+**/private_uploads/
+backend/verification-result-final.txt
+*.log
