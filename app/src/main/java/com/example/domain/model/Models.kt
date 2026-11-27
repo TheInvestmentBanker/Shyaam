@@ -44,7 +44,11 @@ data class RequestImageMeta(
     val filename: String,
     val mimeType: String,
     val sizeBytes: Int,
-    val uploadedAt: Long
+    val uploadedAt: Long,
+    val attachmentKind: String = if (mimeType.equals("application/pdf", ignoreCase = true) ||
+        filename.endsWith(".pdf", ignoreCase = true)
+    ) "PDF" else "IMAGE",
+    val pdfPageCount: Int? = null
 )
 
 data class AssistanceRequest(
@@ -64,10 +68,12 @@ data class AssistanceRequest(
     val documentReference: String? = null,
     val imageCount: Int = 0,
     val images: List<RequestImageMeta> = emptyList(),
+    val helperBillVisibility: Boolean = false,
     val publicVisibility: PublicVisibility = PublicVisibility.FIRST_NAME_ONLY,
     val moderationStatus: ModerationStatus = ModerationStatus.PENDING_REVIEW,
     val moderationNote: String? = null,
-    val verificationStatus: VerificationStatus = VerificationStatus.SUBMITTED_DEMO,
+    val moderatedAt: Long? = null,
+    val verificationStatus: VerificationStatus = VerificationStatus.SUBMITTED,
     val assistanceStatus: AssistanceStatus = AssistanceStatus.AVAILABLE,
     val urgencyTier: UrgencyTier = UrgencyTier.NORMAL,
     val urgencyScore: Double = 0.0,
@@ -76,7 +82,108 @@ data class AssistanceRequest(
     val boostActiveUntil: Long? = null,
     val isUrgent: Boolean = urgencyTier == UrgencyTier.CRITICAL || urgencyTier == UrgencyTier.URGENT,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val contactPreferences: RequestContactPreferences? = null
+)
+
+/**
+ * Private beneficiary contact details submitted per assistance request.
+ * Never exposed in public feeds, search, or default admin views.
+ */
+data class RequestContactPreferences(
+    val whatsappNumber: String? = null,
+    val alternativeEmail: String? = null,
+    val instagramUrl: String? = null,
+    val facebookUrl: String? = null
+) {
+    fun configuredChannels(): List<CommunicationChannel> = buildList {
+        if (!whatsappNumber.isNullOrBlank()) add(CommunicationChannel.WHATSAPP)
+        if (!alternativeEmail.isNullOrBlank()) add(CommunicationChannel.EMAIL)
+        if (!instagramUrl.isNullOrBlank()) add(CommunicationChannel.INSTAGRAM)
+        if (!facebookUrl.isNullOrBlank()) add(CommunicationChannel.FACEBOOK)
+    }
+}
+
+/**
+ * Beneficiary-authorized contact details explicitly shared with one specific helper
+ * after offer acceptance + explicit channel consent.
+ */
+data class SharedContactMethods(
+    val whatsappNumber: String? = null,
+    val whatsappUrl: String? = null,
+    val alternativeEmail: String? = null,
+    val instagramUrl: String? = null,
+    val facebookUrl: String? = null
+) {
+    fun hasAnyMethod(): Boolean =
+        !whatsappNumber.isNullOrBlank() ||
+            !whatsappUrl.isNullOrBlank() ||
+            !alternativeEmail.isNullOrBlank() ||
+            !instagramUrl.isNullOrBlank() ||
+            !facebookUrl.isNullOrBlank()
+}
+
+/**
+ * Formats and extracts transparent family-member beneficiary relationship context
+ * within the existing request description field without breaking backend API contracts.
+ */
+object BeneficiaryRelationFormat {
+    private const val PREFIX = "[Beneficiary Relationship: "
+
+    data class ParsedDescription(
+        val relationSummary: String?,
+        val body: String
+    )
+
+    fun encode(
+        relation: BeneficiaryRelation,
+        familyMemberLabel: String,
+        rawDescription: String
+    ): String {
+        val cleanBody = rawDescription.trim()
+        if (relation == BeneficiaryRelation.SELF) return cleanBody
+        val cleanMember = familyMemberLabel.trim()
+        val header = if (cleanMember.isNotBlank()) {
+            "$PREFIX${relation.label} ($cleanMember)]"
+        } else {
+            "$PREFIX${relation.label}]"
+        }
+        return "$header\n$cleanBody"
+    }
+
+    fun parse(description: String): ParsedDescription {
+        val trimmed = description.trim()
+        if (!trimmed.startsWith(PREFIX)) {
+            return ParsedDescription(relationSummary = null, body = trimmed)
+        }
+        val closeIdx = trimmed.indexOf(']')
+        if (closeIdx <= PREFIX.length) {
+            return ParsedDescription(relationSummary = null, body = trimmed)
+        }
+        val summary = trimmed.substring(PREFIX.length, closeIdx).trim()
+        val body = trimmed.substring(closeIdx + 1).trimStart('\n', ' ')
+        return ParsedDescription(
+            relationSummary = summary.ifBlank { null },
+            body = body.ifBlank { trimmed }
+        )
+    }
+}
+
+data class ModerationDecisionRecord(
+    val id: String,
+    val requestId: String,
+    val adminId: String?,
+    val adminName: String,
+    val previousStatus: ModerationStatus,
+    val decision: ModerationStatus,
+    val note: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class CreatedReportReceipt(
+    val id: String,
+    val status: String,
+    val createdAt: Long
 )
 
 data class BoostEligibility(
@@ -123,7 +230,11 @@ data class ContactRequest(
     val status: ContactRequestStatus = ContactRequestStatus.PENDING,
     val createdAt: Long = System.currentTimeMillis(),
     val acceptedAt: Long? = null,
-    val rejectedAt: Long? = null
+    val rejectedAt: Long? = null,
+    val institutionName: String = "",
+    val beneficiaryPublicLabel: String = "",
+    val category: AssistanceCategory = AssistanceCategory.OTHER,
+    val availableContactChannels: List<CommunicationChannel> = emptyList()
 )
 
 data class ContactConsent(
@@ -134,7 +245,10 @@ data class ContactConsent(
     val sharedContactDetail: String, // only populated upon consent
     val consentStatus: ConsentStatus = ConsentStatus.GRANTED,
     val grantedAt: Long = System.currentTimeMillis(),
-    val revokedAt: Long? = null
+    val revokedAt: Long? = null,
+    val assistanceRequestId: String = "",
+    val helperId: String = "",
+    val sharedContacts: SharedContactMethods? = null
 )
 
 data class AssistanceRecord(
@@ -150,7 +264,9 @@ data class AssistanceRecord(
     val isIndependentlyDocumented: Boolean = false,
     val confirmationStatus: ConfirmationStatus = ConfirmationStatus.PENDING_CONFIRMATION,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val institutionName: String = "",
+    val beneficiaryPublicLabel: String = ""
 )
 
 data class NotificationItem(
@@ -172,7 +288,9 @@ data class UserReport(
     val reportCategory: ReportCategory,
     val description: String,
     val status: String = "PENDING_REVIEW",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val reporterName: String = "",
+    val reportedName: String = ""
 )
 
 data class AuditEvent(
@@ -182,7 +300,9 @@ data class AuditEvent(
     val eventType: AuditEventType,
     val targetId: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val description: String
+    val description: String,
+    val rawEventType: String = eventType.name,
+    val metadataSummary: String? = null
 )
 
 enum class EvidenceCategory {
@@ -260,8 +380,8 @@ object AssistanceLifecycle {
         return when (from) {
             AssistanceStatus.DRAFT -> to in listOf(AssistanceStatus.SUBMITTED, AssistanceStatus.WITHDRAWN)
             AssistanceStatus.SUBMITTED -> to in listOf(AssistanceStatus.UNDER_REVIEW, AssistanceStatus.WITHDRAWN, AssistanceStatus.REJECTED)
-            AssistanceStatus.UNDER_REVIEW -> to in listOf(AssistanceStatus.VERIFIED_DEMO, AssistanceStatus.AVAILABLE, AssistanceStatus.REJECTED, AssistanceStatus.WITHDRAWN)
-            AssistanceStatus.VERIFIED_DEMO -> to in listOf(AssistanceStatus.AVAILABLE, AssistanceStatus.CONTACT_REQUESTED, AssistanceStatus.WITHDRAWN)
+            AssistanceStatus.UNDER_REVIEW -> to in listOf(AssistanceStatus.VERIFIED, AssistanceStatus.AVAILABLE, AssistanceStatus.REJECTED, AssistanceStatus.WITHDRAWN)
+            AssistanceStatus.VERIFIED -> to in listOf(AssistanceStatus.AVAILABLE, AssistanceStatus.CONTACT_REQUESTED, AssistanceStatus.WITHDRAWN)
             AssistanceStatus.AVAILABLE -> to in listOf(AssistanceStatus.CONTACT_REQUESTED, AssistanceStatus.WITHDRAWN, AssistanceStatus.EXPIRED, AssistanceStatus.CLOSED)
             AssistanceStatus.CONTACT_REQUESTED -> to in listOf(AssistanceStatus.CONNECTED, AssistanceStatus.AVAILABLE, AssistanceStatus.WITHDRAWN)
             AssistanceStatus.CONNECTED -> to in listOf(AssistanceStatus.ASSISTANCE_IN_PROGRESS, AssistanceStatus.AVAILABLE, AssistanceStatus.CLOSED)
@@ -272,4 +392,63 @@ object AssistanceLifecycle {
             AssistanceStatus.CLOSED, AssistanceStatus.REJECTED, AssistanceStatus.EXPIRED, AssistanceStatus.WITHDRAWN -> false
         }
     }
+}
+
+/**
+ * Centralized lifecycle & visibility rules for assistance requests across UI and tests.
+ * Never invents backend permissions; mirrors current backend moderation/status rules.
+ */
+object RequestLifecyclePolicy {
+    val TERMINAL_ASSISTANCE_STATUSES = setOf(
+        AssistanceStatus.CLOSED,
+        AssistanceStatus.REJECTED,
+        AssistanceStatus.EXPIRED,
+        AssistanceStatus.WITHDRAWN,
+        AssistanceStatus.MUTUALLY_CONFIRMED,
+        AssistanceStatus.DOCUMENTED
+    )
+
+    val HELPER_HIDDEN_ASSISTANCE_STATUSES = setOf(
+        AssistanceStatus.DRAFT,
+        AssistanceStatus.SUBMITTED,
+        AssistanceStatus.UNDER_REVIEW,
+        AssistanceStatus.REJECTED,
+        AssistanceStatus.WITHDRAWN,
+        AssistanceStatus.EXPIRED
+    )
+
+    fun isTerminal(request: AssistanceRequest): Boolean =
+        request.assistanceStatus in TERMINAL_ASSISTANCE_STATUSES ||
+            request.moderationStatus == ModerationStatus.REJECTED
+
+    fun canOwnerEditRequest(request: AssistanceRequest, viewerId: String?): Boolean =
+        viewerId != null && request.beneficiaryId == viewerId && !isTerminal(request)
+
+    fun canOwnerManageAttachments(request: AssistanceRequest, viewerId: String?): Boolean =
+        canOwnerEditRequest(request, viewerId)
+
+    /**
+     * Determines whether the UI may display the bill documents section / attempt authorized fetch:
+     * - Authenticated admins: always permitted.
+     * - Request beneficiary (owner): permitted on their own request.
+     * - Helpers / non-owners: strictly ONLY when moderationStatus == APPROVED and the request is
+     *   active (including HELP_REPORTED, excluding pending/needs-changes/rejected/withdrawn/expired/terminal).
+     */
+    fun canViewerAccessBillDocumentsUi(
+        request: AssistanceRequest,
+        viewerId: String?,
+        viewerIsAdmin: Boolean
+    ): Boolean {
+        if (viewerIsAdmin) return true
+        if (viewerId != null && request.beneficiaryId == viewerId) return true
+        return request.moderationStatus == ModerationStatus.APPROVED &&
+            !isTerminal(request) &&
+            request.assistanceStatus !in HELPER_HIDDEN_ASSISTANCE_STATUSES
+    }
+
+    fun canHelperOfferHelp(request: AssistanceRequest, viewerId: String?): Boolean =
+        viewerId != null &&
+            request.beneficiaryId != viewerId &&
+            request.moderationStatus == ModerationStatus.APPROVED &&
+            !isTerminal(request)
 }

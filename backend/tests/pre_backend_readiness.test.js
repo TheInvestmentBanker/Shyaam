@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  ALLOWED_DOCUMENT_MIME_TYPES,
+  MAX_ATTACHMENTS_PER_REQUEST,
   MAX_IMAGES_PER_REQUEST,
+  MAX_PDFS_PER_REQUEST,
+  MAX_PDF_PAGES,
   detectMimeFromMagicBytes,
   sanitizeUploadFilename,
   validateDocumentUpload
@@ -29,13 +33,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.resolve(__dirname, '../migrations');
 const srcDir = path.resolve(__dirname, '../src');
 
-test('Bill image policy allows strictly JPEG, PNG, and WebP and caps count at 7', () => {
-  assert.equal(MAX_IMAGES_PER_REQUEST, 7);
+test('Bill attachment policy enforces max 4 attachments (3 JPEG/PNG/WebP images + 1 PDF up to 10 pages)', () => {
+  assert.equal(MAX_ATTACHMENTS_PER_REQUEST, 4);
+  assert.equal(MAX_IMAGES_PER_REQUEST, 3);
+  assert.equal(MAX_PDFS_PER_REQUEST, 1);
+  assert.equal(MAX_PDF_PAGES, 10);
   assert.equal(ALLOWED_IMAGE_MIME_TYPES.has('image/jpeg'), true);
   assert.equal(ALLOWED_IMAGE_MIME_TYPES.has('image/png'), true);
   assert.equal(ALLOWED_IMAGE_MIME_TYPES.has('image/webp'), true);
   assert.equal(ALLOWED_IMAGE_MIME_TYPES.has('application/pdf'), false);
-  assert.equal(ALLOWED_IMAGE_MIME_TYPES.has('video/mp4'), false);
+  assert.equal(ALLOWED_DOCUMENT_MIME_TYPES.has('application/pdf'), true);
+  assert.equal(ALLOWED_DOCUMENT_MIME_TYPES.has('video/mp4'), false);
 
   // Valid JPEG header
   const jpegBuf = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01]);
@@ -214,13 +222,14 @@ test('errorHandler maps PostgreSQL/Multer errors cleanly and hides internal erro
   }
 });
 
-test('Public feed and private bill image routes enforce human moderation approval and owner/admin-only access', () => {
+test('Public feed and private bill image routes enforce human moderation approval and beneficiary-authorized access', () => {
   const requestsSrc = fs.readFileSync(path.join(srcDir, 'routes/v1/requests.js'), 'utf8');
   assert.ok(requestsSrc.includes("ar.moderation_status = 'APPROVED'"));
   assert.ok(requestsSrc.includes("'PENDING_REVIEW'"));
   assert.ok(requestsSrc.includes('idempotency-key'));
   assert.ok(requestsSrc.includes('X-Content-Type-Options'));
-  assert.ok(requestsSrc.includes('req.user.is_admin || row.beneficiary_id === req.user.id'));
+  assert.ok(requestsSrc.includes('evaluateDocumentAccess'));
+  assert.ok(requestsSrc.includes('helper_bill_visibility'));
 
   const contactsSrc = fs.readFileSync(path.join(srcDir, 'routes/v1/contacts.js'), 'utf8');
   assert.ok(contactsSrc.includes("request.moderation_status !== 'APPROVED'"));

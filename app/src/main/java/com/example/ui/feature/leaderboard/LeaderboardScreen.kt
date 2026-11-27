@@ -76,8 +76,6 @@ import com.example.ui.theme.SoftBorder
 import com.example.ui.theme.SoftMint
 import com.example.ui.theme.WarmWhiteBackground
 import com.example.ui.viewmodels.LeaderboardViewModel
-import java.text.NumberFormat
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +108,7 @@ fun LeaderboardScreen(
         "Champions",
         "Most beneficiaries helped",
         "Most mutually confirmed assistance records",
-        "Highest mutually confirmed assistance value"
+        "Most completed requests"
     )
 
     val currentTabIndex = when {
@@ -386,7 +384,7 @@ fun LeaderboardScreen(
                                 text = when (cat) {
                                     "Most beneficiaries helped" -> "Families Helped"
                                     "Most mutually confirmed assistance records" -> "Confirmed Records"
-                                    "Highest mutually confirmed assistance value" -> "Confirmed Value"
+                                    "Most completed requests" -> "Completed Requests"
                                     else -> "Champions"
                                 },
                                 fontSize = 12.sp,
@@ -875,11 +873,9 @@ fun LeaderboardCard(
                     activeCategory.contains("Beneficiar", ignoreCase = true) ->
                         "${entry.beneficiariesHelped} Helped"
                     activeCategory.contains("Confirm", ignoreCase = true) ->
-                        "${entry.completedCount} Confirmed"
-                    activeCategory.contains("Value", ignoreCase = true) -> {
-                        val fmt = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
-                        fmt.format(entry.confirmedAmount).substringBefore(".")
-                    }
+                        "${entry.mutuallyConfirmedCount} Confirmed"
+                    activeCategory.contains("Completed", ignoreCase = true) ->
+                        "${entry.completedCount} Completed"
                     else ->
                         "${entry.championScore} pts"
                 }

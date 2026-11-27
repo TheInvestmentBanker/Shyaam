@@ -47,12 +47,27 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen(
+    isSessionInitialized: Boolean = true,
     onSplashFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var minBrandDelayElapsed by remember { mutableStateOf(false) }
+    var maxWaitElapsed by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
-        delay(800)
-        onSplashFinished()
+        delay(550)
+        minBrandDelayElapsed = true
+    }
+
+    LaunchedEffect(Unit) {
+        delay(3000)
+        maxWaitElapsed = true
+    }
+
+    LaunchedEffect(minBrandDelayElapsed, isSessionInitialized, maxWaitElapsed) {
+        if (minBrandDelayElapsed && (isSessionInitialized || maxWaitElapsed)) {
+            onSplashFinished()
+        }
     }
 
     Box(
@@ -476,38 +491,158 @@ fun LoginScreen(
     }
 
     if (showForgotDialog) {
+        var resetModeIsToken by remember { mutableStateOf(false) }
         var resetEmail by remember { mutableStateOf(email) }
+        var resetToken by remember { mutableStateOf("") }
+        var newPassword by remember { mutableStateOf("") }
+        var confirmNewPassword by remember { mutableStateOf("") }
+        var dialogError by remember { mutableStateOf<String?>(null) }
+        var dialogBusy by remember { mutableStateOf(false) }
+
         AlertDialog(
-            onDismissRequest = { showForgotDialog = false },
-            title = { Text("Reset Password") },
+            onDismissRequest = { if (!dialogBusy) showForgotDialog = false },
+            title = { Text(if (resetModeIsToken) "Enter Reset Token" else "Reset Password") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the email address associated with your Shyaam account.")
-                    OutlinedTextField(
-                        value = resetEmail,
-                        onValueChange = { resetEmail = it },
-                        label = { Text("Email Address") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = !resetModeIsToken,
+                            onClick = {
+                                resetModeIsToken = false
+                                dialogError = null
+                            },
+                            label = { Text("Request Reset") },
+                            modifier = Modifier.testTag("chip_forgot_request_reset")
+                        )
+                        FilterChip(
+                            selected = resetModeIsToken,
+                            onClick = {
+                                resetModeIsToken = true
+                                dialogError = null
+                            },
+                            label = { Text("Have Token") },
+                            modifier = Modifier.testTag("chip_forgot_enter_token")
+                        )
+                    }
+
+                    if (!resetModeIsToken) {
+                        Text(
+                            "Enter the email address associated with your Shyaam account to request password recovery.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = resetEmail,
+                            onValueChange = { resetEmail = it; dialogError = null },
+                            label = { Text("Email Address") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            singleLine = true,
+                            enabled = !dialogBusy,
+                            modifier = Modifier.fillMaxWidth().testTag("input_forgot_email")
+                        )
+                    } else {
+                        Text(
+                            "Enter your password reset token and choose a new password (min. 8 characters).",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = resetToken,
+                            onValueChange = { resetToken = it; dialogError = null },
+                            label = { Text("Reset Token") },
+                            singleLine = true,
+                            enabled = !dialogBusy,
+                            modifier = Modifier.fillMaxWidth().testTag("input_reset_token")
+                        )
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it; dialogError = null },
+                            label = { Text("New Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            enabled = !dialogBusy,
+                            modifier = Modifier.fillMaxWidth().testTag("input_reset_new_password")
+                        )
+                        OutlinedTextField(
+                            value = confirmNewPassword,
+                            onValueChange = { confirmNewPassword = it; dialogError = null },
+                            label = { Text("Confirm New Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            enabled = !dialogBusy,
+                            modifier = Modifier.fillMaxWidth().testTag("input_reset_confirm_password")
+                        )
+                    }
+
+                    if (dialogError != null) {
+                        Text(
+                            text = dialogError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (resetEmail.isNotBlank()) {
-                        showForgotDialog = false
-                        scope.launch {
-                            authRepository.forgotPassword(resetEmail)
-                                .onSuccess { infoMessage = it }
-                                .onFailure { errorMessage = it.message }
+                Button(
+                    enabled = !dialogBusy,
+                    onClick = {
+                        if (!resetModeIsToken) {
+                            if (resetEmail.isBlank()) {
+                                dialogError = "Please enter your email address."
+                                return@Button
+                            }
+                            scope.launch {
+                                dialogBusy = true
+                                dialogError = null
+                                authRepository.forgotPassword(resetEmail)
+                                    .onSuccess { msg ->
+                                        infoMessage = msg
+                                        showForgotDialog = false
+                                    }
+                                    .onFailure { err ->
+                                        dialogError = err.message ?: "Could not request password reset."
+                                    }
+                                dialogBusy = false
+                            }
+                        } else {
+                            when {
+                                resetToken.trim().length < 20 ->
+                                    dialogError = "Please enter a valid reset token (at least 20 characters)."
+                                newPassword.length < 8 ->
+                                    dialogError = "New password must be at least 8 characters long."
+                                newPassword != confirmNewPassword ->
+                                    dialogError = "Passwords do not match."
+                                else -> {
+                                    scope.launch {
+                                        dialogBusy = true
+                                        dialogError = null
+                                        authRepository.resetPassword(resetToken, newPassword)
+                                            .onSuccess { msg ->
+                                                infoMessage = msg
+                                                errorMessage = null
+                                                showForgotDialog = false
+                                            }
+                                            .onFailure { err ->
+                                                dialogError = err.message ?: "Could not reset password."
+                                            }
+                                        dialogBusy = false
+                                    }
+                                }
+                            }
                         }
-                    }
-                }) {
-                    Text("Submit")
+                    },
+                    modifier = Modifier.testTag("btn_confirm_password_recovery")
+                ) {
+                    Text(if (dialogBusy) "Submitting..." else if (resetModeIsToken) "Reset Password" else "Submit")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showForgotDialog = false }) { Text("Cancel") }
+                TextButton(
+                    enabled = !dialogBusy,
+                    onClick = { showForgotDialog = false }
+                ) { Text("Cancel") }
             }
         )
     }
@@ -557,7 +692,7 @@ fun RegisterScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "One unified account to help others directly or request bill support",
+                text = "One unified account to help others directly or submit genuine bills for yourself or an immediate family member",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

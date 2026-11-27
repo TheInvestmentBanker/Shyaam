@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
                     userPrefsRepo = container.userPreferencesRepository,
                     userRepo = container.userRepository,
                     notificationRepo = container.notificationRepository,
-                    authRepo = container.authRepository
+                    authRepo = container.authRepository,
+                    tokenStorage = container.tokenStorage
                 )
             }
         )[MainViewModel::class.java]
@@ -104,5 +105,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val app = application as? ShyaamApplication ?: return
+        app.container.refreshRemoteAdConfigIfStale()
     }
 }

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.local.entities.AssistanceRecordEntity
 import com.example.data.local.entities.AssistanceRequestEntity
@@ -71,6 +72,9 @@ interface AssistanceRequestDao {
     @Query("UPDATE assistance_requests SET verificationStatus = :vStatus, updatedAt = :updatedAt WHERE id = :requestId")
     suspend fun updateVerificationStatus(requestId: String, vStatus: String, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE assistance_requests SET helperBillVisibility = :visible, updatedAt = :updatedAt WHERE id = :requestId")
+    suspend fun updateHelperBillVisibility(requestId: String, visible: Boolean, updatedAt: Long = System.currentTimeMillis())
+
     @Query("DELETE FROM assistance_requests WHERE id = :requestId")
     suspend fun deleteRequest(requestId: String)
 
@@ -127,6 +131,15 @@ interface ContactConsentDao {
 
     @Update
     suspend fun updateConsent(consent: ContactConsentEntity)
+
+    @Query("DELETE FROM contact_consents WHERE contactRequestId = :contactRequestId")
+    suspend fun deleteByContactRequestId(contactRequestId: String)
+
+    @Transaction
+    suspend fun upsertAuthoritativeConsent(consent: ContactConsentEntity) {
+        deleteByContactRequestId(consent.contactRequestId)
+        insertConsent(consent)
+    }
 
     @Query("DELETE FROM contact_consents")
     suspend fun clearConsents()

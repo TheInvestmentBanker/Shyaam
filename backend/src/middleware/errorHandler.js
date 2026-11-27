@@ -2,6 +2,7 @@ import pino from 'pino';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/appError.js';
+import { recordRuntimeError } from '../services/opsTelemetryService.js';
 
 export { AppError };
 
@@ -19,6 +20,11 @@ export const logger = pino({
       'req.body.mobileNumber',
       'req.body.fcmToken',
       'req.body.sharedContactDetail',
+      'req.body.contactPreferences',
+      'req.body.contactPreferences.whatsappNumber',
+      'req.body.contactPreferences.alternativeEmail',
+      'req.body.contactPreferences.instagramProfile',
+      'req.body.contactPreferences.facebookProfile',
       'res.headers["set-cookie"]'
     ],
     censor: '[REDACTED]'
@@ -55,6 +61,15 @@ export function errorHandler(err, req, res, _next) {
   }
 
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      recordRuntimeError({
+        method: req.method,
+        path: req.originalUrl,
+        statusCode: err.statusCode,
+        code: err.code,
+        message: err.message
+      });
+    }
     return res.status(err.statusCode).json({
       error: {
         code: err.code,
@@ -108,12 +123,19 @@ export function errorHandler(err, req, res, _next) {
     return res.status(400).json({
       error: {
         code: 'IMAGE_LIMIT_EXCEEDED',
-        message: 'Too many files or unexpected upload field. Up to 7 bill images are allowed.'
+        message: 'Too many files or unexpected upload field. Up to 4 attachments (max 3 images and 1 PDF) are allowed.'
       }
     });
   }
 
   logger.error({ err: { message: err?.message, code: err?.code }, path: req.originalUrl }, 'Unhandled server error');
+  recordRuntimeError({
+    method: req.method,
+    path: req.originalUrl,
+    statusCode: 500,
+    code: err?.code || 'INTERNAL_SERVER_ERROR',
+    message: err?.message || 'Unexpected server error'
+  });
   return res.status(500).json({
     error: {
       code: 'INTERNAL_SERVER_ERROR',

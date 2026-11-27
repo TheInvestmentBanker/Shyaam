@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "argon2": "^0.41.1",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -23,14 +24,16 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.5.0",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.13.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
+    "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "firebase-admin": "^13.0.2",
     "@aws-sdk/client-s3": "^3.726.0",
-    "@aws-sdk/s3-request-presigner": "^3.726.0"
+    "@aws-sdk/s3-request-presigner": "^3.726.0",
+    "firebase-admin": "^13.0.2"
   }
 }

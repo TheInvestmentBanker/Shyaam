@@ -130,7 +130,7 @@ fun StatusBadge(
         AssistanceStatus.UNDER_REVIEW, AssistanceStatus.SUBMITTED -> StatusInfoContainer to StatusInfo
         AssistanceStatus.REJECTED, AssistanceStatus.EXPIRED, AssistanceStatus.WITHDRAWN -> StatusErrorContainer to StatusError
         AssistanceStatus.CLOSED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-        AssistanceStatus.DRAFT, AssistanceStatus.VERIFIED_DEMO -> StatusInfoContainer to StatusInfo
+        AssistanceStatus.DRAFT, AssistanceStatus.VERIFIED -> StatusInfoContainer to StatusInfo
     }
 
     Surface(
@@ -153,13 +153,13 @@ fun VerificationBadge(
     modifier: Modifier = Modifier
 ) {
     val (bgColor, textColor, label) = when (status) {
-        VerificationStatus.VERIFIED_DEMO, VerificationStatus.DOCUMENT_MATCHED ->
+        VerificationStatus.VERIFIED, VerificationStatus.DOCUMENT_MATCHED ->
             Triple(StatusSuccessContainer, StatusSuccess, "Verified")
         VerificationStatus.UNDER_REVIEW ->
             Triple(StatusWarningContainer, StatusWarning, "Under Review")
         VerificationStatus.REJECTED ->
             Triple(StatusErrorContainer, StatusError, "Not Verified")
-        VerificationStatus.SUBMITTED_DEMO ->
+        VerificationStatus.SUBMITTED ->
             Triple(StatusInfoContainer, StatusInfo, "Submitted")
     }
 

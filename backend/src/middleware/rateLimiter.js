@@ -69,3 +69,23 @@ export const ssvRateLimiter = buildLimiter({
   max: 120,
   message: 'Too many SSV verification callbacks.'
 });
+
+export const contactOfferIpLimiter = buildLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  message: 'Too many help offers submitted from this IP. Please try again later.'
+});
+
+export const contactOfferAccountLimiter = buildLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  keyGenerator: buildAccountKey,
+  message: 'Your account has reached the hourly limit for submitting help offers. Please try again later.'
+});
+
+export const contactConsentAccountLimiter = buildLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  keyGenerator: buildAccountKey,
+  message: 'Too many contact consent actions. Please try again shortly.'
+});

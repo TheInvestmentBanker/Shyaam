@@ -20,7 +20,8 @@ class AuthInterceptor(private val tokenStorage: TokenStorage) : Interceptor {
         val original = chain.request()
         // Never attach Authorization header to refresh/login/register calls
         val path = original.url.encodedPath
-        val isPublicAuth = path.endsWith("/auth/login") ||
+        val isPublicAuth = path.endsWith("/health") ||
+            path.endsWith("/auth/login") ||
             path.endsWith("/auth/register") ||
             path.endsWith("/auth/refresh") ||
             path.endsWith("/auth/forgot-password") ||
@@ -83,6 +84,9 @@ class TokenAuthenticator(
                     tokenStorage.clearTokensSyncAndNotifyExpired()
                     null
                 }
+            } catch (_: TokenStorageSecurityException) {
+                tokenStorage.clearTokensSyncAndNotifyExpired()
+                null
             } catch (_: Exception) {
                 null
             }
@@ -121,9 +125,9 @@ object NetworkClient {
 
         // Dedicated lightweight client for synchronous refresh-token exchange (no Authenticator loop)
         val refreshClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(loggingInterceptor)
             .build()
 
@@ -134,10 +138,11 @@ object NetworkClient {
             .build()
         val refreshService = refreshRetrofit.create(ShyaamApiService::class.java)
 
+        // Tolerate Render Free cold-start wake-up latency on initial requests.
         val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
             .addInterceptor(AuthInterceptor(tokenStorage))
             .authenticator(TokenAuthenticator(tokenStorage) { refreshService })
             .addInterceptor(loggingInterceptor)
@@ -152,13 +157,41 @@ object NetworkClient {
         return retrofit.create(ShyaamApiService::class.java)
     }
 
-    fun parseApiError(errorBodyString: String?, fallbackMessage: String): String {
-        if (errorBodyString.isNullOrBlank()) return fallbackMessage
+    fun createUnauthenticatedApiService(
+        baseUrl: String = BuildConfig.API_BASE_URL,
+        client: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    ): ShyaamApiService {
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(client)
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+            .create(ShyaamApiService::class.java)
+    }
+
+    data class ParsedApiError(
+        val code: String?,
+        val message: String
+    )
+
+    fun parseApiErrorDetailed(errorBodyString: String?, fallbackMessage: String): ParsedApiError {
+        if (errorBodyString.isNullOrBlank()) return ParsedApiError(null, fallbackMessage)
         return try {
             val adapter = moshi.adapter(ApiErrorEnvelope::class.java)
-            adapter.fromJson(errorBodyString)?.error?.message ?: fallbackMessage
+            val err = adapter.fromJson(errorBodyString)?.error
+            ParsedApiError(
+                code = err?.code,
+                message = err?.message?.takeIf { it.isNotBlank() } ?: fallbackMessage
+            )
         } catch (_: Exception) {
-            fallbackMessage
+            ParsedApiError(null, fallbackMessage)
         }
     }
+
+    fun parseApiError(errorBodyString: String?, fallbackMessage: String): String =
+        parseApiErrorDetailed(errorBodyString, fallbackMessage).message
 }

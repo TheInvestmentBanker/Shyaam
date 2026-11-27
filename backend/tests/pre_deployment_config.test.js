@@ -236,7 +236,7 @@ test('Migration configuration prefers DIRECT_DATABASE_URL, blocks Neon pooled en
   assert.equal(appSrc.includes('migrate'), false);
 });
 
-test('Upload safety blocks real uploads by default, blocks local_private on Render, rejects Cloudinary, and preserves image validation', () => {
+test('Upload safety blocks real uploads by default, blocks local_private on Render, validates Cloudinary fail-closed, and preserves image validation', () => {
   // Disabled by default
   const defaultProdCfg = buildEnvConfig({
     NODE_ENV: 'production',
@@ -280,12 +280,28 @@ test('Upload safety blocks real uploads by default, blocks local_private on Rend
     /oracle_s3 requires approved object storage credentials/
   );
 
-  // Unsupported storage providers (e.g. cloudinary) rejected
+  // cloudinary blocked when UPLOADS_ENABLED=true without credentials
+  assert.throws(
+    () =>
+      buildEnvConfig({
+        NODE_ENV: 'production',
+        RENDER: 'true',
+        DATABASE_URL: NEON_POOLED_URL,
+        DB_SSL: 'true',
+        JWT_ACCESS_SECRET: STRONG_ACCESS_SECRET,
+        JWT_REFRESH_SECRET: STRONG_REFRESH_SECRET,
+        UPLOADS_ENABLED: 'true',
+        STORAGE_MODE: 'cloudinary'
+      }),
+    /STORAGE_MODE=cloudinary requires Cloudinary credentials/
+  );
+
+  // Unsupported storage providers rejected
   assert.throws(
     () =>
       buildEnvConfig({
         NODE_ENV: 'development',
-        STORAGE_MODE: 'cloudinary'
+        STORAGE_MODE: 'unsupported_provider'
       }),
     /Unsupported STORAGE_MODE/
   );

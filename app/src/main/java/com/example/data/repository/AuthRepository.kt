@@ -52,6 +52,8 @@ class AuthRepository(
                 )
                 Result.failure(Exception(msg))
             }
+        } catch (e: TokenStorageSecurityException) {
+            Result.failure(Exception(e.message ?: "Unable to securely store your session on this device."))
         } catch (e: IOException) {
             Result.failure(Exception("Cannot reach Shyaam servers. Please check your internet connection and try again."))
         } catch (e: Exception) {
@@ -73,6 +75,8 @@ class AuthRepository(
                 )
                 Result.failure(Exception(msg))
             }
+        } catch (e: TokenStorageSecurityException) {
+            Result.failure(Exception(e.message ?: "Unable to securely store your session on this device."))
         } catch (e: IOException) {
             Result.failure(Exception("Cannot reach Shyaam servers. Please check your internet connection."))
         } catch (e: Exception) {
@@ -100,6 +104,9 @@ class AuthRepository(
                 Result.success(user)
             } else {
                 val msg = NetworkClient.parseApiError(response.errorBody()?.string(), "Session check failed.")
+                if (response.code() == 401 || response.code() == 403) {
+                    clearAllLocalSessionData()
+                }
                 Result.failure(Exception(msg))
             }
         } catch (e: IOException) {
@@ -206,6 +213,8 @@ class AuthRepository(
                         )
                     )
                 }
+            } catch (e: TokenStorageSecurityException) {
+                Result.failure(Exception(e.message ?: "Unable to securely store updated session tokens."))
             } catch (e: IOException) {
                 Result.failure(Exception("Cannot change password while offline."))
             }

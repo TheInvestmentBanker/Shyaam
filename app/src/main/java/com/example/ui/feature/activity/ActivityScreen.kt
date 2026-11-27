@@ -39,8 +39,11 @@ import com.example.domain.model.ConfirmationStatus
 import com.example.domain.model.ConsentStatus
 import com.example.domain.model.ContactRequest
 import com.example.domain.model.ContactRequestStatus
+import com.example.domain.model.ModerationStatus
+import com.example.ui.components.HelperContactPanel
 import com.example.ui.components.ModerationStatusBadge
 import com.example.ui.components.SafetyBanner
+import com.example.ui.components.StatusBadge
 import com.example.ui.theme.PrimaryActionGreen
 import com.example.ui.theme.PrimaryForestGreen
 import com.example.ui.theme.PrimaryNaturalGreen
@@ -73,6 +76,8 @@ fun ActivityScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val refreshError by viewModel.refreshError.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
+    val refreshingContactIds by viewModel.refreshingContactIds.collectAsState()
+    val contactRefreshErrors by viewModel.contactRefreshErrors.collectAsState()
 
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -141,7 +146,8 @@ fun ActivityScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var contactSubTab by remember { mutableIntStateOf(0) } // 0: Received, 1: Sent
-    var acceptDialogTarget by remember { mutableStateOf<ContactRequest?>(null) }
+    var shareConsentTarget by remember { mutableStateOf<ContactRequest?>(null) }
+    var revokeConfirmTarget by remember { mutableStateOf<ContactRequest?>(null) }
     var reportAssistanceTarget by remember { mutableStateOf<ContactRequest?>(null) }
 
     data class ActivityTabItem(
@@ -355,8 +361,13 @@ fun ActivityScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            val cardTitle = if (isViewingSent) {
+                                                cr.institutionName.ifBlank { "Offer for Request #${cr.assistanceRequestId.take(8)}" }
+                                            } else {
+                                                "Offer from ${cr.donorName} (${cr.donorCity})"
+                                            }
                                             Text(
-                                                text = if (isViewingSent) "Offer for Request #${cr.assistanceRequestId.take(8)}" else "Offer from ${cr.donorName} (${cr.donorCity})",
+                                                text = cardTitle,
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -364,19 +375,52 @@ fun ActivityScreen(
                                             ContactStatusBadge(status = cr.status)
                                         }
 
+                                        if (isViewingSent && cr.beneficiaryPublicLabel.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "Beneficiary: ${cr.beneficiaryPublicLabel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PrimaryForestGreen
+                                            )
+                                        } else if (!isViewingSent && cr.institutionName.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "For: ${cr.institutionName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PrimaryForestGreen
+                                            )
+                                        }
+
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "Intro Note: \"${cr.introductionMessage}\"",
+                                            text = if (cr.introductionMessage.isNotBlank()) {
+                                                "Message: \"${cr.introductionMessage}\""
+                                            } else {
+                                                "No optional message included."
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "Created: ${Formatters.formatDateTime(cr.createdAt)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Submitted: ${Formatters.formatDateTime(cr.createdAt)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            TextButton(
+                                                onClick = { onNavigateToRequestDetail(cr.assistanceRequestId) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                            ) {
+                                                Text("View Request", fontSize = 12.sp, color = PrimaryForestGreen)
+                                            }
+                                        }
 
+                                        // Beneficiary Step 1: Accept Offer (never auto-shares contact info) or Decline Offer
                                         if (!isViewingSent && cr.status == ContactRequestStatus.PENDING) {
                                             Spacer(modifier = Modifier.height(14.dp))
                                             Row(
@@ -385,18 +429,28 @@ fun ActivityScreen(
                                             ) {
                                                 OutlinedButton(
                                                     onClick = { viewModel.rejectContactRequest(cr.id) },
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("btn_decline_offer_${cr.id}"),
                                                     shape = RoundedCornerShape(8.dp)
                                                 ) {
                                                     Text("Decline", color = MaterialTheme.colorScheme.error)
                                                 }
                                                 Button(
-                                                    onClick = { acceptDialogTarget = cr },
-                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        viewModel.acceptOffer(cr.id) { accepted ->
+                                                            shareConsentTarget = accepted
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("btn_accept_offer_${cr.id}"),
                                                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
                                                     shape = RoundedCornerShape(8.dp)
                                                 ) {
-                                                    Text("Accept & Share")
+                                                    Text("Accept Offer")
                                                 }
                                             }
                                         }
@@ -405,6 +459,7 @@ fun ActivityScreen(
                                             Spacer(modifier = Modifier.height(10.dp))
                                             OutlinedButton(
                                                 onClick = { viewModel.cancelContactRequest(cr.id) },
+                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                                 shape = RoundedCornerShape(8.dp)
                                             ) {
                                                 Text("Cancel Offer", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -414,103 +469,136 @@ fun ActivityScreen(
                                         if (cr.status == ContactRequestStatus.ACCEPTED) {
                                             val consent = consentsByContactId[cr.id]
                                             Spacer(modifier = Modifier.height(10.dp))
-                                            Surface(
-                                                color = if (consent?.consentStatus == ConsentStatus.REVOKED) {
-                                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
-                                                } else {
-                                                    SecondaryMint.copy(alpha = 0.5f)
-                                                },
-                                                shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Column(modifier = Modifier.padding(10.dp)) {
-                                                    if (consent?.consentStatus == ConsentStatus.REVOKED) {
-                                                        Text(
-                                                            text = "Contact Consent Revoked",
-                                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = MaterialTheme.colorScheme.error
-                                                            )
-                                                        )
-                                                        Text(
-                                                            text = "Shared contact details are no longer available.",
-                                                            style = MaterialTheme.typography.bodySmall
-                                                        )
-                                                    } else {
-                                                        Text(
-                                                            text = "✓ Connection Established with Mutual Consent",
-                                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = PrimaryForestGreen
-                                                            )
-                                                        )
-                                                        if (consent != null && consent.selectedChannels.isNotEmpty()) {
-                                                            Spacer(modifier = Modifier.height(4.dp))
-                                                            Text(
-                                                                text = "Approved channels: ${consent.selectedChannels.joinToString(", ") { it.label }}",
-                                                                style = MaterialTheme.typography.bodySmall
-                                                            )
-                                                        }
-                                                        val detail = consent?.sharedContactDetail?.trim().orEmpty()
-                                                        if (detail.isNotBlank()) {
-                                                            Spacer(modifier = Modifier.height(4.dp))
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.SpaceBetween
-                                                            ) {
+                                            if (isViewingSent) {
+                                                // Helper view: strict one-tap external communication panel with live refresh
+                                                HelperContactPanel(
+                                                    consent = consent,
+                                                    onUserMessage = { msg ->
+                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                    },
+                                                    onRefreshAccess = { viewModel.refreshAuthorizedSharedContact(cr.id) },
+                                                    isRefreshing = cr.id in refreshingContactIds,
+                                                    refreshError = contactRefreshErrors[cr.id]
+                                                )
+                                                Spacer(modifier = Modifier.height(10.dp))
+                                                Button(
+                                                    onClick = { reportAssistanceTarget = cr },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(minHeight = 48.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Text("Report Direct Settlement", fontSize = 12.sp)
+                                                }
+                                            } else {
+                                                // Beneficiary view: explicit per-helper sharing status & revocation controls
+                                                Surface(
+                                                    color = when {
+                                                        consent?.consentStatus == ConsentStatus.REVOKED ->
+                                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                                                        consent?.consentStatus == ConsentStatus.GRANTED ->
+                                                            SecondaryMint.copy(alpha = 0.5f)
+                                                        else ->
+                                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(modifier = Modifier.padding(12.dp)) {
+                                                        when {
+                                                            consent == null -> {
                                                                 Text(
-                                                                    text = "Shared contact: $detail",
-                                                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                                                    modifier = Modifier.weight(1f)
+                                                                    text = "Offer Accepted — Contact Details Still Private",
+                                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = PrimaryForestGreen
+                                                                    )
                                                                 )
-                                                                IconButton(
-                                                                    onClick = {
-                                                                        clipboardManager.setText(AnnotatedString(detail))
-                                                                        scope.launch {
-                                                                            snackbarHostState.showSnackbar("Contact detail copied.")
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier.size(36.dp)
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = Icons.Default.ContentCopy,
-                                                                        contentDescription = "Copy shared contact",
-                                                                        tint = PrimaryForestGreen,
-                                                                        modifier = Modifier.size(16.dp)
+                                                                Spacer(modifier = Modifier.height(4.dp))
+                                                                Text(
+                                                                    text = "Nothing has been shared with ${cr.donorName} yet. Choose which contact methods you want to share when you are ready.",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                            consent.consentStatus == ConsentStatus.REVOKED -> {
+                                                                Text(
+                                                                    text = "Contact Consent Revoked",
+                                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = MaterialTheme.colorScheme.error
+                                                                    )
+                                                                )
+                                                                Spacer(modifier = Modifier.height(2.dp))
+                                                                Text(
+                                                                    text = "Future retrieval through Shyaam is blocked for this helper. Details previously viewed or copied externally cannot be recalled.",
+                                                                    style = MaterialTheme.typography.bodySmall
+                                                                )
+                                                            }
+                                                            else -> {
+                                                                Text(
+                                                                    text = "Contact Details Shared with ${cr.donorName}",
+                                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = PrimaryForestGreen
+                                                                    )
+                                                                )
+                                                                if (consent.selectedChannels.isNotEmpty()) {
+                                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                                    Text(
+                                                                        text = "Shared methods: ${consent.selectedChannels.joinToString(", ") { it.label }}",
+                                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                                                                     )
                                                                 }
+                                                                Spacer(modifier = Modifier.height(2.dp))
+                                                                Text(
+                                                                    text = "Only the methods listed above are visible to this helper. You can update or revoke access anytime.",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
                                                             }
                                                         }
-                                                        Text(
-                                                            text = "Coordinate directly and pay only the official institutional biller.",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
                                                     }
                                                 }
-                                            }
-                                            Spacer(modifier = Modifier.height(10.dp))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                if (isViewingSent) {
-                                                    Button(
-                                                        onClick = { reportAssistanceTarget = cr },
-                                                        modifier = Modifier.weight(1f),
-                                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
-                                                        shape = RoundedCornerShape(8.dp)
-                                                    ) {
-                                                        Text("Report Direct Settlement", fontSize = 12.sp)
-                                                    }
-                                                } else if (consent?.consentStatus != ConsentStatus.REVOKED) {
-                                                    OutlinedButton(
-                                                        onClick = { viewModel.revokeConsent(cr.id) },
-                                                        modifier = Modifier.weight(1f),
-                                                        shape = RoundedCornerShape(8.dp)
-                                                    ) {
-                                                        Text("Revoke Consent", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                                Spacer(modifier = Modifier.height(10.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    if (consent == null) {
+                                                        Button(
+                                                            onClick = { shareConsentTarget = cr },
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .defaultMinSize(minHeight = 48.dp)
+                                                                .testTag("btn_choose_contact_share_${cr.id}"),
+                                                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ) {
+                                                            Text("Choose Contact Details to Share", fontSize = 12.sp)
+                                                        }
+                                                    } else if (consent.consentStatus == ConsentStatus.GRANTED) {
+                                                        OutlinedButton(
+                                                            onClick = { shareConsentTarget = cr },
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .defaultMinSize(minHeight = 48.dp)
+                                                                .testTag("btn_update_contact_share_${cr.id}"),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ) {
+                                                            Text("Update Shared", color = PrimaryForestGreen, fontSize = 12.sp)
+                                                        }
+                                                        OutlinedButton(
+                                                            onClick = { revokeConfirmTarget = cr },
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .defaultMinSize(minHeight = 48.dp)
+                                                                .testTag("btn_revoke_consent_${cr.id}"),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ) {
+                                                            Text("Revoke Consent", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -568,17 +656,28 @@ fun ActivityScreen(
                                             ModerationStatusBadge(status = req.moderationStatus)
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
+                                        val imageSuffix = if (req.imageCount > 0) " • ${req.imageCount} bill image(s)" else ""
                                         Text(
-                                            text = "${Formatters.formatInr(req.outstandingAmount)} • Due ${Formatters.formatDate(req.dueDate)} • ${req.imageCount} bill image(s)",
+                                            text = "${Formatters.formatInr(req.outstandingAmount)} • Due ${Formatters.formatDate(req.dueDate)}$imageSuffix",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        StatusBadge(status = req.assistanceStatus)
                                         req.moderationNote?.takeIf { it.isNotBlank() }?.let { note ->
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Text(
                                                 text = "Moderator feedback: $note",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = PrimaryForestGreen
+                                            )
+                                        }
+                                        if (req.moderationStatus == ModerationStatus.NEEDS_CHANGES) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "Action needed: Tap to review feedback, edit details, and resubmit.",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = StatusWarning
                                             )
                                         }
                                     }
@@ -625,7 +724,9 @@ fun ActivityScreen(
                             items(records, key = { it.id }) { rec ->
                                 val isCurrentUserBeneficiary = rec.beneficiaryId == prefs.currentUserId
                                 Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onNavigateToRequestDetail(rec.assistanceRequestId) },
                                     shape = RoundedCornerShape(12.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                                 ) {
@@ -643,6 +744,19 @@ fun ActivityScreen(
                                         }
 
                                         Spacer(modifier = Modifier.height(6.dp))
+                                        if (rec.institutionName.isNotBlank()) {
+                                            Text(
+                                                text = "Institution: ${rec.institutionName}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                                            )
+                                        }
+                                        if (rec.beneficiaryPublicLabel.isNotBlank()) {
+                                            Text(
+                                                text = "Beneficiary: ${rec.beneficiaryPublicLabel}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         Text(
                                             text = "Supporter: ${rec.donorName.ifBlank { "Member" }}",
                                             style = MaterialTheme.typography.bodySmall
@@ -768,81 +882,198 @@ fun ActivityScreen(
         )
     }
 
-    // Accept & Explicit Channel Selection Modal Dialog
-    if (acceptDialogTarget != null) {
-        val cr = acceptDialogTarget!!
-        var shareWhatsApp by remember { mutableStateOf(true) }
-        var sharePhone by remember { mutableStateOf(false) }
-        var shareEmail by remember { mutableStateOf(false) }
-        var contactDetail by remember { mutableStateOf("") }
+    // Step 2: Explicit Per-Helper "Choose Contact Details to Share" Modal Dialog
+    if (shareConsentTarget != null) {
+        val cr = shareConsentTarget!!
+        val existingConsent = consentsByContactId[cr.id]
+        val availableStructured = cr.availableContactChannels.filter {
+            it in setOf(
+                CommunicationChannel.WHATSAPP,
+                CommunicationChannel.EMAIL,
+                CommunicationChannel.INSTAGRAM,
+                CommunicationChannel.FACEBOOK
+            )
+        }
 
-        AlertDialog(
-            onDismissRequest = { acceptDialogTarget = null },
-            title = { Text("Choose Communication Channel") },
-            text = {
-                Column {
-                    Text(
-                        text = "Grant ${cr.donorName} permission to contact you. Enter only the contact detail you explicitly want to share:",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+        if (availableStructured.isNotEmpty()) {
+            val initialSelected = remember(cr.id, existingConsent?.selectedChannels) {
+                val prev = existingConsent?.selectedChannels?.filter { it in availableStructured }.orEmpty()
+                if (prev.isNotEmpty()) prev.toSet() else setOf(availableStructured.first())
+            }
+            var selectedSet by remember(cr.id, existingConsent?.selectedChannels) {
+                mutableStateOf(initialSelected)
+            }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = shareWhatsApp,
-                            onCheckedChange = { shareWhatsApp = it },
-                            colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen)
+            AlertDialog(
+                onDismissRequest = { shareConsentTarget = null },
+                title = { Text("Choose Contact Details to Share") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Select exactly which contact methods to share with ${cr.donorName}. You do not have to share every method you configured.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text("WhatsApp", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = sharePhone,
-                            onCheckedChange = { sharePhone = it },
-                            colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        availableStructured.forEach { channel ->
+                            val checked = channel in selectedSet
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedSet = if (checked) selectedSet - channel else selectedSet + channel
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        selectedSet = if (isChecked) selectedSet + channel else selectedSet - channel
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen),
+                                    modifier = Modifier.testTag("checkbox_share_${channel.name.lowercase()}")
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = channel.label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Communication occurs outside Shyaam. You can revoke permission for this helper at any time.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text("Phone Call", style = MaterialTheme.typography.bodyMedium)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = shareEmail,
-                            onCheckedChange = { shareEmail = it },
-                            colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen)
-                        )
-                        Text("Email", style = MaterialTheme.typography.bodyMedium)
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.shareContactMethods(cr.id, selectedSet.toList())
+                            shareConsentTarget = null
+                        },
+                        enabled = selectedSet.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen),
+                        modifier = Modifier.testTag("btn_confirm_share_contacts")
+                    ) {
+                        Text("Share Selected")
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = contactDetail,
-                        onValueChange = { contactDetail = it },
-                        label = { Text("Contact Number or Email to Share") },
-                        placeholder = { Text("Enter phone number or email") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { shareConsentTarget = null }) {
+                        Text("Not Now")
+                    }
                 }
+            )
+        } else {
+            // Backward-compatible fallback for older requests submitted before Preferred Contact Details existed
+            var shareWhatsApp by remember(cr.id) { mutableStateOf(true) }
+            var sharePhone by remember(cr.id) { mutableStateOf(false) }
+            var shareEmail by remember(cr.id) { mutableStateOf(false) }
+            var contactDetail by remember(cr.id) { mutableStateOf("") }
+
+            AlertDialog(
+                onDismissRequest = { shareConsentTarget = null },
+                title = { Text("Choose Contact Details to Share") },
+                text = {
+                    Column {
+                        Text(
+                            text = "This earlier request does not have saved contact preferences yet. Enter only the contact detail you explicitly want to share with ${cr.donorName}:",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = shareWhatsApp,
+                                onCheckedChange = { shareWhatsApp = it },
+                                colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen)
+                            )
+                            Text("WhatsApp", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = sharePhone,
+                                onCheckedChange = { sharePhone = it },
+                                colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen)
+                            )
+                            Text("Phone Call", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = shareEmail,
+                                onCheckedChange = { shareEmail = it },
+                                colors = CheckboxDefaults.colors(checkedColor = PrimaryForestGreen)
+                            )
+                            Text("Email", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = contactDetail,
+                            onValueChange = { contactDetail = it },
+                            label = { Text("Contact Number or Email to Share") },
+                            placeholder = { Text("Enter phone number or email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val channels = mutableListOf<CommunicationChannel>()
+                            if (shareWhatsApp) channels.add(CommunicationChannel.WHATSAPP)
+                            if (sharePhone) channels.add(CommunicationChannel.PHONE_CALL)
+                            if (shareEmail) channels.add(CommunicationChannel.EMAIL)
+                            if (channels.isEmpty()) channels.add(CommunicationChannel.OTHER)
+
+                            viewModel.acceptContactRequest(cr.id, channels, contactDetail.trim())
+                            shareConsentTarget = null
+                        },
+                        enabled = contactDetail.trim().length >= 5,
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
+                    ) {
+                        Text("Share Selected")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { shareConsentTarget = null }) {
+                        Text("Not Now")
+                    }
+                }
+            )
+        }
+    }
+
+    // Per-Helper Consent Revocation Confirmation Dialog
+    if (revokeConfirmTarget != null) {
+        val cr = revokeConfirmTarget!!
+        AlertDialog(
+            onDismissRequest = { revokeConfirmTarget = null },
+            title = { Text("Revoke Contact-Sharing Consent?") },
+            text = {
+                Text(
+                    text = "Revoking consent immediately blocks ${cr.donorName} from retrieving your contact details through Shyaam in the future and preserves an audit record. Please note that any details already viewed or copied externally cannot be recalled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    lineHeight = 18.sp
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val channels = mutableListOf<CommunicationChannel>()
-                        if (shareWhatsApp) channels.add(CommunicationChannel.WHATSAPP)
-                        if (sharePhone) channels.add(CommunicationChannel.PHONE_CALL)
-                        if (shareEmail) channels.add(CommunicationChannel.EMAIL)
-                        if (channels.isEmpty()) channels.add(CommunicationChannel.OTHER)
-
-                        viewModel.acceptContactRequest(cr.id, channels, contactDetail.trim())
-                        acceptDialogTarget = null
+                        viewModel.revokeConsent(cr.id)
+                        revokeConfirmTarget = null
                     },
-                    enabled = contactDetail.trim().length >= 5,
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryForestGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("btn_confirm_revoke_consent")
                 ) {
-                    Text("Grant Consent & Share")
+                    Text("Revoke Consent", color = Color.White)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { acceptDialogTarget = null }) {
+                TextButton(onClick = { revokeConfirmTarget = null }) {
                     Text("Cancel")
                 }
             }

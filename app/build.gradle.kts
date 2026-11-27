@@ -45,8 +45,8 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Public non-secret production endpoint placeholder — update to your deployed Oracle VPS HTTPS domain before Play release.
-      buildConfigField("String", "API_BASE_URL", "\"https://api.shyaam.org/v1/\"")
+      // Deployed Render production API base URL (versioned routes use v1/ prefix in ShyaamApiService).
+      buildConfigField("String", "API_BASE_URL", "\"https://shyaam-api.onrender.com/\"")
       // Keep test ads enabled by default until AdMob app review & production verification complete; overridden by remote config.
       buildConfigField("Boolean", "USE_TEST_ADS", "true")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
@@ -54,8 +54,9 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Android emulator host loopback to local Node.js backend during development.
-      buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:4000/v1/\"")
+      // Point debug/testing release candidate builds to the deployed HTTPS Render backend so
+      // physical Android devices can test end-to-end without a local development server.
+      buildConfigField("String", "API_BASE_URL", "\"https://shyaam-api.onrender.com/\"")
       buildConfigField("Boolean", "USE_TEST_ADS", "true")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

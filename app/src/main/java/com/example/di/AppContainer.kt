@@ -12,7 +12,11 @@ import com.example.domain.repositories.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Production Dependency Container for Shyaam.
@@ -22,6 +26,10 @@ import kotlinx.coroutines.launch
 class AppContainer(private val context: Context) {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lastAdConfigSyncMs = AtomicLong(0L)
+
+    private val _isSessionInitialized = MutableStateFlow(false)
+    val isSessionInitialized: StateFlow<Boolean> = _isSessionInitialized.asStateFlow()
 
     val database: AppDatabase by lazy {
         AppDatabase.getInstance(context)
@@ -86,21 +94,44 @@ class AppContainer(private val context: Context) {
         adManager.registerProcessLifecycle()
 
         appScope.launch {
-            tokenStorage.hydrate()
-            // Sync remote ad feature flags (rewarded urgency boost stays OFF unless backend enables it)
-            authRepository.fetchRemoteAdConfig().onSuccess { config ->
-                adManager.updateRemoteConfig(config)
-            }
-            // Refresh authenticated user session if tokens exist
-            if (!tokenStorage.getAccessTokenSync().isNullOrBlank()) {
-                authRepository.refreshCurrentUser()
+            try {
+                tokenStorage.hydrate()
+                // If encrypted tokens exist, validate/restore session with backend
+                if (!tokenStorage.getAccessTokenSync().isNullOrBlank()) {
+                    authRepository.refreshCurrentUser()
+                }
+            } finally {
+                _isSessionInitialized.value = true
             }
         }
 
-        // Handle refresh-token expiry cleanly by clearing local session
+        // Sync remote ad feature flags independently (liveAds & rewardedUrgencyBoost stay OFF unless enabled server-side)
+        refreshRemoteAdConfigIfStale(minIntervalMs = 0L)
+
+        // Handle refresh-token expiry or fail-closed token errors cleanly by clearing local session
         appScope.launch {
             tokenStorage.sessionExpiredEvents.collect {
                 authRepository.clearAllLocalSessionData()
+            }
+        }
+    }
+
+    /**
+     * Fetches the latest AdMob remote feature flags & frequency caps from GET /v1/ads/config
+     * at most once per [minIntervalMs] so Admin Web Ad Control Centre changes reach active Android clients.
+     */
+    fun refreshRemoteAdConfigIfStale(minIntervalMs: Long = 120_000L) {
+        val now = System.currentTimeMillis()
+        val last = lastAdConfigSyncMs.get()
+        if (minIntervalMs > 0L && (now - last) < minIntervalMs) return
+        if (!lastAdConfigSyncMs.compareAndSet(last, now)) return
+
+        appScope.launch {
+            authRepository.fetchRemoteAdConfig().onSuccess { config ->
+                adManager.updateRemoteConfig(config)
+            }.onFailure {
+                // Allow retry on next resume if network was unavailable
+                lastAdConfigSyncMs.compareAndSet(now, last)
             }
         }
     }
